@@ -1,7 +1,5 @@
-// The /minigate pane. It only draws: what it shows comes from `minigate pane
-// view` and every change goes through a `minigate pane` command (a Login
-// streams `pane login` first), which write State and run the Reconciler
-// (lib/pane-commands.js, lib/power.js).
+// Draws only: every change goes through a `minigate pane` command, which
+// writes State and runs the Reconciler (lib/pane-commands.js, lib/power.js).
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { PaneLoginFlow, PaneModel, PanePending, PaneProvider, PaneProviderAction, PaneReconciled, PaneView, ProxyRestart } from '../types/index'
@@ -24,7 +22,7 @@ const searchAtom = atom({ plugin: 'minigate', key: 'search' } as const, '')
 const LOGIN_LINES = 12
 
 let focusedKey: string | undefined
-// The running login flow; a module reload kills it, as it does every spawned child.
+// Unlike the atoms, lost on a module reload, which also kills the child.
 let loginChild: { return?: (value: undefined) => unknown } | undefined
 
 // One minigate command at a time: each is its own process, and State updates
@@ -71,7 +69,6 @@ function isPending(pending: PanePending[], change: PanePending): boolean {
   return pending.some((p) => samePending(p, change))
 }
 
-// Runs `task` with `change` shown as on its way; a change already on its way is not started again.
 async function withPending($: any, change: PanePending, task: () => Promise<void>) {
   if (isPending(await read($, pendingAtom), change)) return
   await update($, pendingAtom, (pending) => [...pending, change])
@@ -112,7 +109,6 @@ async function toggle($: any, provider: string, nativeModel: string, isSelected:
   })
 }
 
-// What a command that changed State and reconciled leaves for the user to know.
 function problemsOf(result: PaneReconciled & { proxy?: ProxyRestart }): string[] {
   return [
     result.proxy?.outcome === 'failed' ? `the proxy was not restarted: ${result.proxy.error}` : '',
@@ -121,8 +117,7 @@ function problemsOf(result: PaneReconciled & { proxy?: ProxyRestart }): string[]
   ].filter(Boolean)
 }
 
-// Saving a key, Logout and Enable/Disable change what the Provider offers,
-// so the whole view is read again afterwards.
+// These change what the Provider offers, so the whole view is read again.
 async function providerAction($: any, provider: PaneProvider, action: PaneProviderAction, stdin?: string) {
   await withPending($, { kind: 'provider', provider: provider.provider, action }, async () => {
     const result = await enqueue(() => minigate($, [action, provider.provider], stdin))
@@ -135,10 +130,8 @@ async function providerAction($: any, provider: PaneProvider, action: PaneProvid
 type LoginSlot = 'login' | 'stop' | 'logout'
 type Control = { kind: 'key'; key: string } | { kind: 'enable'; key: string } | { kind: 'login-slot'; key: string; slot: LoginSlot }
 
-// The controls under a Provider's heading, in draw order. An OAuth Provider
-// logs in and out in the login slot; a key-based one logs in through its key
-// field and only logs out there. The slot keeps one key whatever it reads,
-// so the focus stays on it when a press changes its label.
+// In draw order. The slot keeps one key whatever it reads, so the focus
+// stays on it when a press changes its label.
 function controlsOf(provider: PaneProvider, flow: PaneLoginFlow | null): Control[] {
   const p = provider.provider
   const usesKey = provider.auth === 'key'
@@ -192,8 +185,7 @@ function providerControls($: any, e: any, provider: PaneProvider, pending: PaneP
   )
 }
 
-// The proxy's login flow runs with no TTY; its URL and device code are drawn
-// as they come. Detached: a device flow waits minutes for the user.
+// Not awaited: a device flow waits minutes for the user.
 async function startLogin($: any, provider: string) {
   if (loginChild) {
     const running = (await read($, loginAtom))?.provider
@@ -230,7 +222,6 @@ async function followLogin($: any, provider: string, child: any) {
   // Once logged in the heading says so and the code is spent; a failure keeps the proxy's reason in view.
   await update($, loginAtom, (flow) => code === 0 ? null : flow && { ...flow, status: 'failed' as const })
   const shown = (await read($, viewAtom))?.providers.find((p) => p.provider === provider)
-  // A Login enables the Provider.
   if (code === 0 && shown) await providerAction($, shown, 'enable')
   else await refresh($)
 }
@@ -273,7 +264,6 @@ function turnOffButton($: any, Button: any) {
   return <Button key={TURN_OFF_KEY} label="Turn off minigate" onPress={() => { void turn($, 'turn-off') }}>Turn off minigate</Button>
 }
 
-// All a turned-off minigate shows: its choices wait in State for turning it back on.
 function turnedOffView($: any, ui: any, error: string) {
   const { Box, Text, Button } = ui
   return (
@@ -305,7 +295,7 @@ function modelKey(provider: string, nativeModel: string) {
   return `m:${provider}:${nativeModel}`
 }
 
-// Every focusable element, in draw order.
+// Must follow the draw order of ui.render.
 function focusOrder(view: PaneView | null, flow: PaneLoginFlow | null, search: string): string[] {
   if (view?.turnedOff) return [REFRESH_KEY, TURN_ON_KEY]
   return [REFRESH_KEY, TURN_OFF_KEY, SEARCH_KEY, ...(view?.providers ?? []).flatMap((p) => [...controlsOf(p, flow).map((c) => c.key), ...visibleModels(p, search).map((m) => modelKey(p.provider, m.nativeModel))])]
@@ -336,10 +326,8 @@ export const register: Register = (on) => {
     return next(e)
   })
 
-  // A list taller than the pane makes the arrows scroll it instead of
-  // walking the rows; a key's scroll becomes a move to the neighbouring row,
-  // and the pane keeps the focused row in view. Several presses in flight
-  // arrive summed, hence `by` rows.
+  // In a list taller than the pane the arrows scroll instead of moving focus;
+  // this turns a key's scroll back into a move. Presses in flight arrive summed in `by`.
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
     if (e.origin.kind !== 'person' || e.pointer || Math.abs(e.by) >= e.bodyRows) return next(e)
     const order = focusOrder(await read($, viewAtom), await read($, loginAtom), await read($, searchAtom))

@@ -1,8 +1,7 @@
 'use strict';
 
-// OpenCode Go's own model catalog, the one Provider API that reports what the
-// proxy's model list leaves out (context limit, effort levels). It needs no
-// key. Kept in memory only.
+// The one Provider API that reports what the proxy's model list leaves out:
+// context limit and effort levels.
 const { modelName } = require('./model-id.js');
 
 const TTL_MS = 60 * 60 * 1000;
@@ -13,7 +12,6 @@ const TIMEOUT_MS = 5000;
 function createOpenCodeModels({ url, now = Date.now }) {
   let catalog = null;
 
-  // One fetch in flight at a time; every caller shares it.
   function models() {
     if (catalog && now() < catalog.expires) return catalog.models;
     const fetched = fetchModels(url).then(
@@ -29,8 +27,6 @@ function createOpenCodeModels({ url, now = Date.now }) {
   }
 
   return {
-    // The catalog entry for a decoded OpenCode model id, null when the
-    // catalog is unavailable or does not list the model.
     async find(model) {
       return (await models()).get(modelName(model)) ?? null;
     },

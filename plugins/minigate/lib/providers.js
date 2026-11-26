@@ -1,6 +1,6 @@
 'use strict';
 
-// Everything minigate does differently per Provider, by the name the proxy uses for it.
+// Keyed by the name the proxy uses for each Provider.
 const OVERFLOW_WORDING = /context window|context length|context_length|maximum context|prompt is too long|too many tokens|input exceeds|prompt token count|token limit|maximum prompt length/i;
 
 // The pinned proxy (0.1.49) passes most upstream overflows on as a 502 with the upstream's words.

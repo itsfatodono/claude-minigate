@@ -158,7 +158,6 @@ test('a proxy that does not answer still shows the Providers, with the reason an
   assert.deepEqual(view.providers.map((p) => [p.provider, p.models.length]), [['codex', 0], ['cursor', 0], ['grok', 0], ['kimi', 0], ['opencode', 0]]);
 });
 
-// What a login wrote, as the pane would draw it.
 function output() {
   const chunks = [];
   const stream = new Writable({ write(chunk, _encoding, done) { chunks.push(chunk.toString()); done(); } });

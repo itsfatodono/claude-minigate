@@ -15,7 +15,6 @@ const { turnOff, turnOn } = require('../lib/power.js');
 const { spawnDetached } = require('../lib/detach.js');
 const { createPlainTextFilter } = require('../lib/plain-text.js');
 
-// One install shared by every caller; a failed one is tried again.
 function proxyCommandFor(config) {
   let installing = null;
   return async () => {
@@ -84,7 +83,6 @@ function startGateway(config) {
   });
 }
 
-// What turn-off, turn-on, a key change and Logout ask of the gateway: start() also runs one that is not running.
 function gatewayProcesses(config) {
   return {
     start: async () => {
@@ -96,7 +94,6 @@ function gatewayProcesses(config) {
   };
 }
 
-// What the Reconciler reads and writes, with the Catalog read from the running gateway's proxy.
 function reconcileInputs(config, command) {
   if (config.routerPort === 0 || config.proxyPort === 0) throw new Error(`\`minigate ${command}\` needs fixed router and proxy ports, not 0`);
   return {
@@ -121,10 +118,8 @@ async function reconcile() {
   for (const { name, file } of nameTaken) console.log(`minigate: wrote no agent ${name}: the name is taken by ${file}`);
 }
 
-// The /minigate pane's commands: one JSON value on stdout, or exit 1 with the
-// reason on stderr; `login` streams its flow instead. `args` are the
-// arguments each takes; a `<provider>` must be one minigate knows. A key
-// comes on stdin, never as an argument, which any process could read.
+// The pane reads one JSON value on stdout, or exit 1 with the reason on stderr.
+// A key comes on stdin: an argument shows in the process list.
 const PANE_COMMANDS = {
   view: { args: [], run: ({ inputs }) => readPaneView(inputs()) },
   select: { args: ['<provider>', '<native model id>'], run: ({ inputs }, provider, nativeModel) => setModelSelected({ ...inputs(), provider, nativeModel, selected: true }) },
@@ -145,7 +140,6 @@ const USAGE = `usage: ${[
   ...Object.entries(PANE_COMMANDS).map(([name, { args, stdin }]) => [`minigate pane ${name}`, ...args, ...(stdin ? [`(${stdin} on stdin)`] : [])].join(' ')),
 ].join(' | ')}`;
 
-// A signal to `pane login` stops the flow too; it exits 0 once logged in.
 async function paneLogin(config, provider) {
   const auth = createProviderAuth({ proxyCommand: proxyCommandFor(config), keysDir: config.keysDir });
   const stop = new AbortController();

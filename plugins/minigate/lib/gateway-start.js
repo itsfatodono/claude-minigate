@@ -1,9 +1,7 @@
 'use strict';
 
-// Starting and stopping the gateway and its proxy: what the SessionStart
-// hook and the pane's commands run. The router port is the single-instance
-// lock: when two sessions start at once, both may launch a gateway, the
-// second cannot bind and exits, and both find the first one running.
+// The router port is the single-instance lock: of two gateways launched at
+// once, the second cannot bind and exits, and both callers find the first.
 const { HEALTH_PATH, APPLY_STATE_PATH, PROXY_RESTART_PATH } = require('./router.js');
 const { spawnDetached } = require('./detach.js');
 
@@ -29,8 +27,6 @@ async function ensureGatewayRunning({ routerPort, serveCommand, logFile, env = p
   throw new Error(`minigate did not come up on port ${routerPort} within ${timeoutMs} ms; see ${logFile}`);
 }
 
-// 'free' only when nothing listens; anything that answers but is not
-// minigate's health endpoint is 'foreign'.
 async function gatewayStatus(url) {
   try {
     const res = await fetch(url + HEALTH_PATH, { signal: AbortSignal.timeout(2000) });
@@ -41,9 +37,7 @@ async function gatewayStatus(url) {
   }
 }
 
-// Has the running gateway take up State's mode; on, it answers once the
-// proxy runs, which may first be installed. Resolves to 'applied', or to
-// 'not running' when nothing listens on the port.
+// Turned on, the gateway answers once the proxy runs, which may first be installed.
 async function applyGatewayState({ routerPort, timeoutMs = 110000 }) {
   let res;
   try {
@@ -57,9 +51,7 @@ async function applyGatewayState({ routerPort, timeoutMs = 110000 }) {
   return 'applied';
 }
 
-// Resolves to { outcome }: 'restarted', 'turned-off' (the proxy stays stopped
-// and turning on starts it with the current keys), 'gateway-not-running' (its
-// next start reads the keys anyway), or 'failed' with the `error`.
+// 'turned-off' and 'gateway-not-running' are not failures: the proxy's next start reads the current keys.
 async function restartProxy({ routerPort, timeoutMs = 110000 }) {
   try {
     const res = await fetch(`http://127.0.0.1:${routerPort}${PROXY_RESTART_PATH}`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs) });

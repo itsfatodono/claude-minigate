@@ -1,16 +1,12 @@
 'use strict';
 
-// Claude Code's gateway discovery cache, `<claude dir>/cache/gateway-models.json`:
-// { baseUrl, fetchedAt, models: [{ id, display_name }] }. Claude Code reads it
-// at startup, and only when `baseUrl` is the ANTHROPIC_BASE_URL it runs with;
-// with an OAuth login it never refreshes it itself. minigate owns only the
-// `claude-mg-*` entries; any other entry stays as it is.
+// Claude Code reads this only at startup, only when `baseUrl` is the
+// ANTHROPIC_BASE_URL it runs with, and with an OAuth login never refreshes it itself.
 const fs = require('node:fs');
 const { writeFileAtomic } = require('./atomic-file.js');
 const { isMinigateModelId, modelName } = require('./model-id.js');
 const { isJsonObject } = require('./json-object.js');
 
-// Returns 'wrote', 'unchanged', or 'absent' when there is nothing to write.
 // An unchanged file is not rewritten, so Claude Code's `fetchedAt` stays put.
 function syncDiscoveryCache(file, { baseUrl, models }, now = Date.now) {
   const current = readCache(file);

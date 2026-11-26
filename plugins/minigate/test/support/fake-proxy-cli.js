@@ -1,17 +1,5 @@
 'use strict';
 
-// Stands in for the `claude-code-proxy` binary: `node fake-proxy-cli.js
-// <auth file> <provider> auth <action>`, appending each call to
-// `<auth file>.calls`. The auth file maps a provider to the exit code of its
-// `auth status` (1, "Not authenticated", when it gives none).
-// - `status` exits with that code.
-// - `device` and `login` simulate the flow: they print a styled heading
-//   (SGR and OSC sequences, a tab, CRLF) as a terminal program would, a URL
-//   and a code, write NO_COLOR and TERM to `<auth file>.env`, then record the
-//   provider as logged in (0); a provider whose code is 2
-//   fails the flow instead, exit 2 with the reason on stderr, and one whose
-//   code is 3 waits for the user forever, its pid in `<auth file>.waiting`.
-// - `logout` records the provider as logged out (1); with code 2 it fails, exit 1.
 const fs = require('node:fs');
 
 const [authFile, ...args] = process.argv.slice(2);
@@ -28,6 +16,7 @@ if (group === 'auth' && action === 'status') {
 }
 if (group === 'auth' && (action === 'device' || action === 'login')) {
   fs.writeFileSync(`${authFile}.env`, JSON.stringify({ NO_COLOR: process.env.NO_COLOR ?? null, TERM: process.env.TERM ?? null }));
+  // Styled as a terminal program would, despite NO_COLOR: the pane must strip it.
   process.stdout.write(`\x1b]0;${provider} login\x07\x1b[1;36mSign in to ${provider}\x1b[0m\tnow\r\n`);
   console.log(`Visit: https://auth.example.test/${provider}/device`);
   console.log('Enter code: FAKE-12345');

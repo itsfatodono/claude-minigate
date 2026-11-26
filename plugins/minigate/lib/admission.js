@@ -1,13 +1,9 @@
 'use strict';
 
-// Decides whether a Minigate model id may be used right now: its Provider is
-// enabled and logged in and the model is Selected. There is no fallback to
-// another Provider (ADR 0002).
+// No fallback to another Provider (ADR 0002).
 const { decodeModelId } = require('./model-id.js');
 const { readState, isEnabled, isSelected, StateUnreadableError } = require('./state.js');
 
-// Resolves to { model: { provider, nativeModel }, providerState } when admitted,
-// or to a refusal: { reason, status, errorType, message, model? }.
 async function admit(id, { stateFile, auth }) {
   const decoded = decodeModelId(id);
   if (!decoded) return refuse('unknown_model', 400, `"${id}" is not a model minigate offers.`);

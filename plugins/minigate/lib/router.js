@@ -1,8 +1,5 @@
-// The HTTP server Claude Code talks to. Claude model requests are relayed to
-// the Anthropic upstream untouched: the body as the exact bytes received, the
-// headers in their original case, order and duplicates. A Minigate model id
-// goes to the proxy, as its Native model id, only once minigate-request.js
-// prepared it; nothing else ever reaches the proxy (ADR 0001).
+// Claude model requests reach Anthropic as the exact bytes and raw headers received;
+// only a request minigate-request.js prepared ever reaches the proxy (ADR 0001).
 const http = require('node:http');
 const https = require('node:https');
 const { createGatewayMode } = require('./gateway-mode.js');
@@ -15,7 +12,6 @@ const { createRouteLog } = require('./route-log.js');
 const DEFAULT_RELAY_IDLE_MS = 30 * 60 * 1000;
 const LOOPBACK = '127.0.0.1';
 
-// Connection-scoped headers belong to each hop, not to the request.
 const HOP_BY_HOP = new Set([
   'host', 'connection', 'keep-alive', 'proxy-connection', 'transfer-encoding',
   'te', 'trailer', 'upgrade', 'proxy-authorization', 'proxy-authenticate', 'content-length',
@@ -23,10 +19,7 @@ const HOP_BY_HOP = new Set([
 // The Anthropic login never passes through the third-party proxy binary.
 const ANTHROPIC_CREDENTIALS = ['authorization', 'x-api-key', 'cookie'];
 
-// `proxy` is the proxy supervisor, launched with readProxyKeys; `proxyCommand`
-// resolves to the argv of the installed proxy binary, which answers `auth
-// status`. Turned off, the Router closes after `relayIdleMs` without a
-// request and then calls `onIdleExit`.
+// Turned off, the Router closes after `relayIdleMs` without a request and then calls `onIdleExit`.
 async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, stateFile, learnedFile, routeLog, authTtlMs, providerModels, relayIdleMs = DEFAULT_RELAY_IDLE_MS, onIdleExit = () => {} }) {
   const anthropic = { name: 'Anthropic upstream', url: new URL(anthropicUpstream), drop: [] };
   const auth = createProviderAuth({ proxyCommand, ttlMs: authTtlMs, keyStatus: (provider) => keyOfRunningProxy(proxy, provider) });
@@ -94,8 +87,7 @@ async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, state
     server.close(resolve);
   });
 
-  // The pane's commands reach the running gateway here. Only POST, and
-  // never from a browser: a web page could otherwise switch modes.
+  // Only POST without an Origin: a web page could otherwise switch modes.
   async function control(req, res) {
     if (req.method !== 'POST') return sendError(res, 405, 'invalid_request_error', 'minigate: use POST.');
     if (req.headers.origin != null) return sendError(res, 403, 'permission_error', 'minigate: not from a web page.');
@@ -130,8 +122,7 @@ async function keyOfRunningProxy(proxy, provider) {
 // Outside /v1/, so it can never shadow an Anthropic path. `minigate start`
 // reads it to tell a running minigate from anything else on the port.
 const HEALTH_PATH = '/_minigate/health';
-// Applies State's mode to the running gateway (see startRouter) and answers
-// once it is in effect.
+// Answers once State's mode is in effect.
 const APPLY_STATE_PATH = '/_minigate/apply-state';
 // Starts the proxy again, so it takes the env built from the key files at
 // that start; a turned-off gateway keeps it stopped.
@@ -181,8 +172,8 @@ function sendError(res, status, type, message) {
   res.end(payload);
 }
 
-// `done` is called once, with the upstream status or why the exchange broke. With a `watch`, an error answer
-// is held back for `resend` or `overflow` to replace; a successful one streams through `usage` untouched.
+// With a `watch`, an error answer is held back for `resend` or `overflow` to replace;
+// a successful one streams through `usage` untouched.
 function relay(clientReq, clientRes, body, upstream, done) {
   let settled = false;
   const settle = (result, extra) => {

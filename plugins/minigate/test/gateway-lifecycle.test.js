@@ -1,7 +1,5 @@
 'use strict';
 
-// The gateway as Claude Code's SessionStart hook runs it: `minigate start`
-// launches a detached `minigate serve`, which runs the installed proxy as its child.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -47,7 +45,6 @@ function runStart(env) {
   });
 }
 
-// The mod's way in: `minigate pane <args>`, as the /minigate pane runs it.
 function runPane(env, ...args) {
   return new Promise((resolve) => {
     execFile(process.execPath, [ENTRY, 'pane', ...args], { env: { ...env, CLAUDE_CONFIG_DIR: path.join(env.MINIGATE_CONFIG_DIR, 'claude') }, timeout: 20000 }, (error, stdout, stderr) => {

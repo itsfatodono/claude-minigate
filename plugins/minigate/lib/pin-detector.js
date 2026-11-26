@@ -1,6 +1,5 @@
 'use strict';
 
-// Asks the installed Claude Code which model each alias resolves to, once per Claude Code version.
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -15,9 +14,6 @@ const OUTPUT_LIMIT = 256 * 1024;
 // earlier Claude Code version made it write.
 const RETIRED_LIMIT = 16;
 
-// Resolves to { <alias>: '<model>[1m]' } for every alias with a known pin. An
-// alias the current version could not be probed for keeps its last pin and is
-// probed again next time; an alias never detected has none.
 async function detectPins({ claudeCommand, file, timeoutMs = PROBE_TIMEOUT_MS }) {
   const record = readRecord(file);
   const version = await claudeVersion(claudeCommand, timeoutMs);
@@ -37,7 +33,6 @@ async function detectPins({ claudeCommand, file, timeoutMs = PROBE_TIMEOUT_MS })
   return Object.fromEntries(Object.entries(record.pins).map(([alias, { model }]) => [alias, model]));
 }
 
-// { <alias>: [<model>, ...] }: every pin value minigate may have written.
 function ownedPins(file) {
   const record = readRecord(file);
   return Object.fromEntries(PIN_ALIASES.map((alias) => [alias, [record.pins[alias]?.model, ...(record.retired[alias] || [])].filter(Boolean)]));
@@ -134,8 +129,6 @@ function initModel(alias, output) {
   return null;
 }
 
-// Resolves to { code, output } with stdout and stderr together; code is null
-// when the command could not start, ran too long or printed too much.
 function run([command, ...leading], args, { env = process.env, input = '', timeoutMs }) {
   return new Promise((resolve) => {
     const win = process.platform === 'win32';

@@ -1,6 +1,6 @@
 'use strict';
 
-// What the /minigate pane shows and does. The mod has no Node APIs: it runs these through `minigate pane ...`.
+// The pane mod has no Node APIs: it runs these through `minigate pane ...`.
 const { readCatalog, CatalogUnavailableError } = require('./catalog.js');
 const { isJsonObject } = require('./json-object.js');
 const { encodeModelId, modelName } = require('./model-id.js');
@@ -8,7 +8,6 @@ const { PROVIDERS } = require('./providers.js');
 const { reconcileReporting } = require('./reconciler.js');
 const { readState, updateState, isEnabled, isSelected } = require('./state.js');
 
-// Resolves to a PaneView (types/index.d.ts), every Provider in a fixed order.
 // A turned-off minigate has no proxy to ask, so it lists no Providers.
 async function readPaneView({ stateFile, auth, proxyUrl }) {
   const state = await readState(stateFile);
@@ -40,7 +39,6 @@ async function readPaneView({ stateFile, auth, proxyUrl }) {
 }
 
 // The State change stays even when the Reconciler cannot run: routing must follow the user's choice.
-// `inputs` are what reconcileState takes.
 async function setModelSelected({ provider, nativeModel, selected, ...inputs }) {
   if (!encodeModelId({ provider, nativeModel })) throw new Error(`${provider} ${nativeModel} can have no Minigate model id`);
   let result;
@@ -54,8 +52,7 @@ async function setModelSelected({ provider, nativeModel, selected, ...inputs }) 
   return { ...result, ...(await reconcileReporting(inputs)) };
 }
 
-// Saving a key logs the Provider in and enables it; the proxy is restarted to use it.
-// The key is never part of what this resolves or throws.
+// The key must never be part of what this resolves or throws.
 async function saveProviderKey({ provider, key, gateway, ...inputs }) {
   inputs.auth.saveKey(provider, key);
   await updateState(inputs.stateFile, (state) => {
@@ -78,16 +75,15 @@ async function logoutProvider({ provider, gateway, ...inputs }) {
 }
 
 // Writes no State: a device flow waits minutes, and State writes stay one at a time in the pane's queue,
-// so the pane runs Enable once this resolves. Rejects when the flow did not log in.
+// so the pane runs Enable once this resolves.
 async function logIn({ auth, provider, stdout, stderr, signal }) {
   if (PROVIDERS[provider]?.auth !== 'oauth') throw new Error(`${provider} has no OAuth login`);
   const code = await auth.login(provider, { stdout, stderr, signal });
   if (code !== 0) throw new Error(`${provider} login did not complete: ${code === null ? 'stopped' : `exit ${code}`}`);
 }
 
-// Enabling or disabling keeps the credential and the Selected models. The
-// State write also makes the gateway ask for the login again, which is why
-// the pane runs Enable after a Login. Resolves to { enabled, reconcileError? }.
+// The State write also makes the gateway ask for the login again, which is
+// why the pane runs Enable after a Login.
 async function setProviderEnabled({ provider, enabled, ...inputs }) {
   await updateState(inputs.stateFile, (state) => {
     ensureProviderEntry(state, provider).enabled = enabled;

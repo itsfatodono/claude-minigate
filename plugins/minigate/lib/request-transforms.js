@@ -1,16 +1,11 @@
 'use strict';
 
-// The chain a request for a Minigate model passes through before it goes to
-// the proxy. Every transform is pure and deterministic: the same payload
-// always yields the same output and nothing that varies per request is
-// added, because the providers' prompt caches key on those bytes. Claude
-// requests never come here.
+// Every transform must be deterministic and add nothing that varies per
+// request: the providers' prompt caches key on these bytes.
 const { PROVIDERS } = require('./providers.js');
 const { cleanToolSchemas, ToolSchemaRefusedError } = require('./tool-schema-cleanup.js');
 const { clampEffort } = require('./effort-clamp.js');
 
-// A transform throws this to stop the request; the client gets the error and
-// nothing is sent.
 class TransformRefusal extends Error {
   constructor(reason, message) {
     super(message);
@@ -18,9 +13,8 @@ class TransformRefusal extends Error {
   }
 }
 
-// Non-Claude models call the plan-mode tools spuriously, and an approved
-// ExitPlanMode downgrades the session's permission mode to acceptEdits
-// instead of restoring it (anthropics/claude-code#39973).
+// Non-Claude models call these spuriously, and an approved ExitPlanMode leaves the
+// session in acceptEdits instead of restoring its mode (anthropics/claude-code#39973).
 const PLAN_TOOLS = new Set(['EnterPlanMode', 'ExitPlanMode']);
 
 function stripPlanTools(payload) {
@@ -29,11 +23,8 @@ function stripPlanTools(payload) {
   return tools.length === payload.tools.length ? payload : { ...payload, tools };
 }
 
-// Claude Code's tool search sends tools it has not loaded yet with
-// `defer_loading` and names the ones to load in `tool_reference` blocks inside
-// a tool result; only Claude models resolve those. Here each reference becomes
-// text, the tools it names are sent loaded and the other deferred tools are
-// left out, which is what a Claude model would see.
+// Only Claude models resolve `defer_loading` and `tool_reference`; this sends what
+// a Claude model would see: the referenced tools loaded, the other deferred ones left out.
 function resolveDeferredTools(payload) {
   const referenced = new Set();
   const messages = Array.isArray(payload.messages) ? payload.messages.map((message) => withReferencesAsText(message, referenced)) : payload.messages;
@@ -50,7 +41,6 @@ function withReferencesAsText(message, referenced) {
   return content === message.content ? message : { ...message, content };
 }
 
-// References are found at the top level of a message and inside tool results.
 function referencesAsText(content, referenced) {
   let changed = false;
   const next = content.map((block) => {
@@ -86,7 +76,7 @@ function cleanSchemas(payload, { model }) {
   return tools === payload.tools ? payload : { ...payload, tools };
 }
 
-// In order of application; which run by default is the Provider's (providers.js).
+// Applied in this order.
 const TRANSFORMS = [
   { name: 'resolveDeferredTools', apply: resolveDeferredTools },
   { name: 'stripPlanTools', apply: stripPlanTools },
@@ -94,14 +84,12 @@ const TRANSFORMS = [
   { name: 'clampEffort', apply: clampEffort },
 ];
 
-// State's `providers.<provider>.transforms.<name>: true|false` overrides the default.
 function isOn(transform, { model, providerState }) {
   const chosen = providerState?.transforms?.[transform.name];
   return typeof chosen === 'boolean' ? chosen : PROVIDERS[model.provider].transforms.includes(transform.name);
 }
 
-// `payload` is never mutated. `context` is { model, providerState, effortLevels, unsupportedEfforts }.
-// Returns { payload }, or { refusal } when a transform refuses the request.
+// Never mutates `payload`.
 function transformRequest(payload, context) {
   try {
     const transforms = TRANSFORMS.filter((transform) => isOn(transform, context));

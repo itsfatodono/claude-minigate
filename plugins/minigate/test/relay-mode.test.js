@@ -1,8 +1,5 @@
 'use strict';
 
-// Seam 1: the gateway of a turned-off minigate. It only relays Claude models
-// to Anthropic, for the sessions that still hold its URL, and exits once
-// nobody has sent anything for a while.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { startHarness } = require('./support/router.js');

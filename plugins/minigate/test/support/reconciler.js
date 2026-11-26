@@ -1,9 +1,5 @@
 'use strict';
 
-// Seam 2 harness: a temp Claude config dir, a State file, a key folder, a fake
-// proxy answering `GET /v1/models`, a fake proxy CLI for `auth status` and a
-// fake `claude` for the Pin detector.
-// `reconcile()` runs the Reconciler over them; tests read the result on disk.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -63,12 +59,10 @@ async function startReconcilerHarness({ models = PROXY_MODELS, routerPort = 1876
     discoveryFile,
     proxy,
     pinsFile,
-    // What reconcileState and the pane's actions take.
     inputs: { stateFile, auth, proxyUrl: proxy.url, claudeDir, routerUrl, pinsFile, claudeCommand },
     reconcile: () => reconcileState({ stateFile, auth, proxyUrl: proxy.url, claudeDir, routerUrl, pinsFile, claudeCommand }),
     turnOff: () => reconcile(EMPTY_TARGET, { claudeDir, routerUrl, pinsFile }),
-    // The installed Claude Code: { version, models: { opus: 'claude-opus-5-5', ... } }.
-    // Without it, `claude --version` fails as if Claude Code were not installed.
+    // Until called, `claude --version` fails as if Claude Code were not installed.
     setClaude: (installed) => fs.writeFileSync(claudeConfig, JSON.stringify(installed)),
     claudeCalls: () => (fs.existsSync(`${claudeConfig}.calls`) ? fs.readFileSync(`${claudeConfig}.calls`, 'utf8').split('\n').filter(Boolean) : []),
     setCatalog: (next) => { catalog = next; },
@@ -77,9 +71,8 @@ async function startReconcilerHarness({ models = PROXY_MODELS, routerPort = 1876
       fs.writeFileSync(`${stateFile}.tmp`, JSON.stringify(state));
       fs.renameSync(`${stateFile}.tmp`, stateFile);
     },
-    // Exit codes of `claude-code-proxy <provider> auth status`, e.g. { codex: 0 }.
+    // Exit codes of `auth status`: 0 is logged in.
     setAuth: (codes) => fs.writeFileSync(authFile, JSON.stringify(codes)),
-    // NO_COLOR and TERM as the last login flow saw them.
     loginEnv: () => JSON.parse(fs.readFileSync(`${authFile}.env`, 'utf8')),
     authCalls: () => (fs.existsSync(`${authFile}.calls`) ? fs.readFileSync(`${authFile}.calls`, 'utf8').split('\n').filter(Boolean) : []),
     writeKey: (provider, key) => {

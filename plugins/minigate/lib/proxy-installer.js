@@ -1,8 +1,7 @@
 'use strict';
 
-// Installs the claude-code-proxy release pinned to this minigate release.
-// The checksums are pinned here too, not read from the release, so a
-// replaced release asset is refused rather than trusted.
+// The checksums are pinned here, not read from the release, so a replaced
+// release asset is refused rather than trusted.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -30,8 +29,7 @@ function releaseDownloadUrl(version) {
   return `https://github.com/raine/claude-code-proxy/releases/download/v${version}`;
 }
 
-// Resolves to the installed binary's path. Each version gets its own folder,
-// so a binary already in place is the right one and nothing is downloaded.
+// Each version gets its own folder, so a binary already in place is the right one.
 async function ensureProxyInstalled({
   dir,
   release = PINNED_PROXY,

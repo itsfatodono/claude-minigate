@@ -1,19 +1,15 @@
 'use strict';
 
-// A non-Claude model's context limit in tokens, only from where its Provider
-// reports one (providers.js `contextLimit`). The proxy's errors carry no
-// numbers, so every other model has no limit.
+// The proxy's errors carry no numbers, so a model whose Provider reports no limit has none.
 const fs = require('node:fs');
 const { PROVIDERS } = require('./providers.js');
 
-// `opencodeModels` is the shared OpenCode Go catalog (opencode-models.js).
 function createModelLimits({ opencodeModels, grokModelsCache }) {
   const sources = {
     'grok-models-cache': (model) => grokLimit(grokModelsCache, model.nativeModel),
     'opencode-catalog': async (model) => positiveTokens((await opencodeModels.find(model))?.limit?.context),
   };
 
-  // `model` is a decoded Minigate model id; null when its Provider reports no limit for it.
   async function limitOf(model) {
     const source = PROVIDERS[model.provider].contextLimit;
     return source ? sources[source](model) : null;

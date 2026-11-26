@@ -1,8 +1,5 @@
 'use strict';
 
-// Where minigate listens, where it sends traffic and where it keeps its files.
-// Every network endpoint can be overridden from the environment so tests and
-// side-by-side runs never touch the default ports.
 const os = require('node:os');
 const path = require('node:path');
 
@@ -28,14 +25,12 @@ function loadConfig(env = process.env) {
     proxyDir: path.join(configDir, 'proxy'),
     pinsFile: path.join(configDir, 'pins.json'),
     claudeBin: env.MINIGATE_CLAUDE_BIN || 'claude',
-    // How long a turned-off gateway keeps relaying without a request before it exits.
     relayIdleMs: milliseconds(env.MINIGATE_RELAY_IDLE_MS, 30 * 60 * 1000, 'MINIGATE_RELAY_IDLE_MS'),
-    // Claude Code's own config dir, where the Reconciler writes.
     claudeDir: env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
     // Unset means the pinned version's GitHub release.
     proxyReleaseUrl: env.MINIGATE_PROXY_RELEASE_URL || undefined,
-    // Where the Context sentry reads context limits; the Grok file is the Grok CLI's, read only.
     opencodeModelsUrl: env.MINIGATE_OPENCODE_MODELS_URL || DEFAULT_OPENCODE_MODELS_URL,
+    // The Grok CLI's own file: read, never written.
     grokModelsCache: path.join(os.homedir(), '.grok', 'models_cache.json'),
   };
 }

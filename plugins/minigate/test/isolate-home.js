@@ -1,8 +1,7 @@
 'use strict';
 
-// Preloaded with --require into the test runner and every test file's process:
-// a test that forgets to isolate itself writes into a throwaway HOME, never
-// into the real ~/.claude or ~/.config.
+// Preloaded into every test process: a test that forgets to isolate itself
+// writes into a throwaway HOME, never into the real ~/.claude or ~/.config.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

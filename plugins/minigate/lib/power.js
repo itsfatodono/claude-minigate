@@ -1,10 +1,7 @@
 'use strict';
 
-// "Turn off minigate" and turning it back on. Off is a mark in State, so the
-// choices of Providers and Selected models stay and nothing that reconciles
-// later wires Claude Code again; credentials are never touched either way.
-// `gateway` is the running gateway: { apply() } has it take up State's mode,
-// { start() } also starts it first when it is not running.
+// Off is a mark in State: the choices stay, and nothing that reconciles
+// later wires Claude Code again.
 const { reconcile, reconcileReporting, EMPTY_TARGET } = require('./reconciler.js');
 const { updateState } = require('./state.js');
 
@@ -17,8 +14,8 @@ async function turnOff({ stateFile, claudeDir, routerUrl, pinsFile, gateway }) {
   return { turnedOff: true };
 }
 
-// `inputs` are what reconcileState takes. A `reconcileError` means the gateway
-// runs but the Reconciler could not; the next change in the pane applies it.
+// A `reconcileError` means the gateway runs but the Reconciler could not;
+// the next change in the pane applies it.
 async function turnOn({ gateway, ...inputs }) {
   await updateState(inputs.stateFile, (state) => { delete state.turnedOff; });
   await gateway.start();

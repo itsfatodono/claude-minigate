@@ -1,8 +1,7 @@
 'use strict';
 
-// Seam 2: "Turn off minigate" and turning it back on, over a temp Claude
-// config dir. The gateway is a stand-in here; its modes are relay-mode.test.js's
-// part and its processes gateway-lifecycle.test.js's.
+// The gateway is a stand-in here: relay-mode.test.js tests its modes,
+// gateway-lifecycle.test.js its processes.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -25,8 +24,6 @@ async function harness(t) {
   return { ...h, gateway, gatewayCalls: calls };
 }
 
-// A user with minigate wired: two Selected models of logged-in Providers,
-// pins, a key, an agent and settings of their own.
 async function wiredUser(h) {
   h.setClaude(CC_2_1_332);
   h.setAuth({ codex: 0 });

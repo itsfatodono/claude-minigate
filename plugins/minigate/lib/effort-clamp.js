@@ -1,7 +1,5 @@
 'use strict';
 
-// An effort level the model does not support goes out as the next supported one above it, else the highest below.
-
 const { PROVIDERS } = require('./providers.js');
 
 const LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -28,8 +26,6 @@ function createEffortTables({ opencodeModels }) {
   };
 }
 
-// A Request transform. `effortLevels` is the Provider's table for the model,
-// null when it has none; `unsupportedEfforts` the levels the proxy rejected before.
 function clampEffort(payload, { effortLevels = null, unsupportedEfforts = [] }) {
   const requested = requestedEffort(payload);
   if (requested === null) return payload;
@@ -38,15 +34,12 @@ function clampEffort(payload, { effortLevels = null, unsupportedEfforts = [] }) 
   return applied === requested ? payload : withEffort(payload, applied);
 }
 
-// The levels tried for `requested`, in the clamp's order of preference: the
-// level itself, each higher level going up, then each lower level going down.
 function clampOrder(requested) {
   const rank = LEVELS.indexOf(requested);
   if (rank < 0) return [requested];
   return [requested, ...LEVELS.slice(rank + 1), ...LEVELS.slice(0, rank).reverse()];
 }
 
-// null removes the effort; an output_config left empty goes with it.
 function withEffort(payload, level) {
   if (level !== null) return { ...payload, output_config: { ...payload.output_config, effort: level } };
   const { effort: _removed, ...rest } = payload.output_config;
@@ -56,10 +49,8 @@ function withEffort(payload, level) {
   return next;
 }
 
-// The levels a proxy answer rules out for the model, or null when the answer
-// is not an "unsupported effort" error for `sent`. The error may name the
-// levels the model takes ("...; use high, xhigh, or max"): then every other
-// level is ruled out at once. Otherwise only `sent` is.
+// An error that names the levels the model takes ("...; use high, xhigh, or max")
+// rules out every other level at once.
 function rejectedEfforts(status, responseBody, sent) {
   if (status !== 400 || sent === null) return null;
   const message = errorMessage(responseBody)?.toLowerCase();

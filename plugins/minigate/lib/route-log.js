@@ -1,8 +1,5 @@
 'use strict';
 
-// One JSONL record per routed request. When the next record would push the
-// file past `maxBytes`, the file becomes `<file>.1` (replacing the previous
-// one), so at most two files exist.
 const fs = require('node:fs');
 const path = require('node:path');
 

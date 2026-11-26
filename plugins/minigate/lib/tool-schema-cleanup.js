@@ -1,9 +1,7 @@
 'use strict';
 
-// Rewrites tool input schemas into the form Codex accepts. Codex rejects
-// Unicode property escapes (\p{..}, \P{..}) in `pattern`; inside a negated
-// character class they can be dropped, which only lets more characters
-// through. Anything else that holds them is refused rather than guessed at.
+// Codex rejects \p{..} and \P{..} in `pattern`. Dropping one inside a negated
+// class only lets more characters through; anything else holding them is refused.
 const { isJsonObject } = require('./json-object.js');
 
 const DRAFT_2020_12_URIS = new Set([
@@ -348,8 +346,7 @@ function setAtJsonPointer(target, pointer, value) {
 }
 
 // Returns `tools` itself when no schema needs cleaning, so an unaffected
-// request keeps its exact shape. Throws ToolSchemaRefusedError for a schema
-// that cannot be cleaned without changing what it accepts in other ways.
+// request keeps its exact bytes.
 function cleanToolSchemas(tools) {
   if (!Array.isArray(tools)) return tools;
   const classifications = tools.map((tool, index) => {

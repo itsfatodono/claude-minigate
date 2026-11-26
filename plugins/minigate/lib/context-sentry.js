@@ -1,18 +1,14 @@
 'use strict';
 
-// "Prompt is too long" (413) makes Claude Code compact. The sentry answers it before a request once the session's
-// last turn passed the model's limit minus HEADROOM, and in place of a provider's own overflow error.
-
+// A 413 "Prompt is too long" is what makes Claude Code compact.
 const { StringDecoder } = require('node:string_decoder');
 const { PROVIDERS } = require('./providers.js');
 
 const HEADROOM = 40000;
 // Claude Code's compaction system prompt; the proxy detects compaction by the same text.
 const COMPACTION_MARKER = 'You are a helpful AI assistant tasked with summarizing conversations';
-// Sessions are kept in memory only; the oldest go first past this many.
 const MAX_SESSIONS = 1000;
 
-// `limits` answers limitOf(model) with tokens, or null.
 function createContextSentry({ limits }) {
   const sessions = new Map();
 
@@ -28,9 +24,6 @@ function createContextSentry({ limits }) {
     return state;
   }
 
-  // Resolves to { refusal } when the request must not reach the provider, or
-  // to { watch } for the relay: `overflow` rewrites an error response and
-  // `usage` observes a successful one.
   async function check({ model, path, headers, request }) {
     const { provider } = model;
     const limit = await limits.limitOf(model);
@@ -71,9 +64,8 @@ function isCompaction(request) {
   return text.includes(COMPACTION_MARKER);
 }
 
-// Claude Code reads a "(N tokens > M tokens)" part to size its compaction. The
-// proxy's errors give no request size, so none is written here: a guessed one
-// would size the compaction wrong.
+// No "(N tokens > M tokens)" part: Claude Code sizes its compaction by it, and
+// the proxy's errors give no request size, so a guessed one would size it wrong.
 function normalizeOverflow(provider, limit, status, body) {
   let error;
   try {
@@ -96,8 +88,6 @@ function inputTokens(usage) {
     .reduce((total, field) => total + (Number.isFinite(usage?.[field]) ? usage[field] : 0), 0);
 }
 
-// Reads usage from a streamed (`message_start`, `message_delta`) or a plain
-// JSON message without touching the bytes the client receives.
 function usageObserver(contentType, record) {
   const streamed = String(contentType ?? '').toLowerCase().includes('text/event-stream');
   const decoder = new StringDecoder('utf8');

@@ -1,6 +1,6 @@
 'use strict';
 
-// Runs claude-code-proxy as the gateway's child. No watchdog: the next ensureRunning starts a proxy that died.
+// No watchdog: the next ensureRunning starts a proxy that died.
 const fs = require('node:fs');
 const net = require('node:net');
 const { execFile, spawn } = require('node:child_process');
@@ -12,13 +12,12 @@ const HEALTH_POLL_MS = 50;
 const ORPHAN_STOP_MS = 5000;
 const LOOPBACK = '127.0.0.1';
 
-// `launch` runs at every start and resolves to { env, ... }; an undefined env value removes the variable.
+// `launch` runs at every start; an undefined env value removes the variable.
 // `pidFile` records the child, so the next gateway can stop it after a crash.
 function createProxySupervisor({ command, port, launch = async () => ({ env: {} }), logFile, pidFile, readyTimeoutMs = DEFAULT_READY_TIMEOUT_MS }) {
   let portInUse = port === 0 ? null : port;
   let current = null;
 
-  // Resolves to { url, launch }: what `launch` gave the running proxy.
   function ensureRunning() {
     if (!current) current = startRun();
     return current.ready;

@@ -1,11 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// A stand-in for the claude-code-proxy binary: `serve` listens on $PORT like
-// the real one, answers /healthz, lists no models, and answers every other
-// request with what the test needs to see: its pid, its argv, FAKE_PROXY_TAG
-// and the OpenCode Go key from its env. Like the real one it shuts down gracefully on SIGTERM,
-// keeping its port for FAKE_PROXY_DRAIN_MS first.
+// Like the real proxy, it keeps its port for FAKE_PROXY_DRAIN_MS after SIGTERM.
 const http = require('node:http');
 
 const server = http.createServer((req, res) => {

@@ -1,7 +1,5 @@
 'use strict';
 
-// Starts a process that outlives whoever started it (here: Claude Code's
-// SessionStart hook), with stdout and stderr appended to `logFile`.
 const fs = require('node:fs');
 const os = require('node:os');
 const { spawn, spawnSync } = require('node:child_process');
@@ -23,10 +21,8 @@ function spawnDetached(command, args, { logFile, env = process.env }) {
   }
 }
 
-// On Windows `detached: true` does not leave the hook's Job Object, which
-// Claude Code kills with the hook. WMI creates the process outside it; WMI
-// cannot redirect output, so it starts this file, which spawns the real
-// command with the log attached.
+// On Windows `detached` stays in the hook's Job Object, which Claude Code kills with the hook.
+// WMI starts this script outside it, and the script spawns the command with the log WMI cannot attach.
 const WMI_CREATE = `
 $ErrorActionPreference = 'Stop'
 $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json

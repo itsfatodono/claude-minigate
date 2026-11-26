@@ -26,9 +26,7 @@ test('plan-mode tools never reach a non-Claude model; the other tools arrive in 
   assert.deepEqual(forwardedTools(h), [tool('Read'), tool('Bash')]);
 });
 
-// A pattern Claude Code really sends (the Artifact tool); Codex rejects
-// Unicode property escapes, and inside a negated class dropping them only
-// widens what the class admits.
+// A pattern Claude Code really sends, in the Artifact tool.
 const ARTIFACT_PATTERN = String.raw`^(?!__.*__$)[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}"\\./[\]]{1,200}$`;
 const ARTIFACT_CLEANED = String.raw`^(?!__.*__$)[^"\\./[\]]{1,200}$`;
 const withPattern = (pattern) => ({ type: 'object', properties: { filename: { type: 'string', pattern } }, required: ['filename'] });
@@ -108,9 +106,6 @@ test('a Claude request is never transformed: its bytes reach Anthropic exactly a
   assert.equal(h.proxy.requests.length, 0);
 });
 
-// Claude Code's tool search: tools it has not loaded yet arrive with
-// `defer_loading`, and the ToolSearch result names the ones to load with
-// `tool_reference` blocks, which only Claude models understand.
 const deferred = (name) => ({ ...tool(name), defer_loading: true });
 const toolSearchResult = (...names) => ({
   role: 'user',

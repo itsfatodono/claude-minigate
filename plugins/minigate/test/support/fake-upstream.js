@@ -1,8 +1,5 @@
 'use strict';
 
-// A stand-in for api.anthropic.com or the proxy on an ephemeral port. It
-// records every request it receives (raw headers keep their case, order and
-// duplicates) and answers with `respond`, or a small JSON body by default.
 const http = require('node:http');
 
 async function startFakeUpstream(respond = defaultRespond) {

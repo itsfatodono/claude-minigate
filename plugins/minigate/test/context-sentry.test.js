@@ -11,7 +11,6 @@ const GROK_CACHE = { models: { 'grok-4.5': { info: { id: 'grok-4.5', context_win
 const session = (id, agent) => ['X-Claude-Code-Session-Id', id, ...(agent ? ['X-Claude-Code-Agent-Id', agent] : []), 'Content-Type', 'application/json'];
 const turn = (model, extra = {}) => JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'hi' }], ...extra });
 
-// A proxy that answers every message with the given input-side usage.
 function answeringUsage(usage) {
   return (_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });

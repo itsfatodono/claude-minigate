@@ -1,6 +1,6 @@
 'use strict';
 
-// What the gateway learns at runtime, kept across restarts. Its only writer and reader is the gateway, so it is read once.
+// Read once: the gateway is its only writer and reader.
 // { unsupportedEfforts: { <provider>: { <native model id>: [level] } } }
 const fs = require('node:fs');
 const { writeFileAtomic } = require('./atomic-file.js');
@@ -27,13 +27,11 @@ function createLearned({ file }) {
     return {};
   }
 
-  // `model` is a decoded Minigate model id.
   async function unsupportedEfforts(model) {
     return effortsIn(await load(), model);
   }
 
-  // Resolves to every level now ruled out for the model. A write that fails
-  // is logged and the levels are still kept for this run.
+  // A failed write still keeps the levels for this run.
   async function ruleOutEfforts(model, levels) {
     const { provider, nativeModel } = model;
     const learned = await load();

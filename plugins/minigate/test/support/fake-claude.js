@@ -1,13 +1,7 @@
 'use strict';
 
-// Stands in for the `claude` binary: `node fake-claude.js <config file> ...`.
-// The config file gives `{ version, models: { <alias>: <model> } }`; a missing
-// file or version makes `--version` fail, like a Claude Code that is not
-// installed. Every call is appended to `<config file>.calls`.
-//
-// Like the real Claude Code, an alias probe reports in its `system/init` event
-// the model the alias resolves to, and a settings.json in CLAUDE_CONFIG_DIR or
-// an ANTHROPIC_DEFAULT_<ALIAS>_MODEL variable overrides that resolution.
+// As in the real Claude Code, a settings.json in CLAUDE_CONFIG_DIR or an
+// ANTHROPIC_DEFAULT_<ALIAS>_MODEL variable overrides what an alias resolves to.
 const fs = require('node:fs');
 const path = require('node:path');
 

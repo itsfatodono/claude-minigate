@@ -1,6 +1,6 @@
 'use strict';
 
-// The commands the mod runs through $.process: JSON on stdout is the contract.
+// JSON on stdout is the contract with the mod.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,10 +14,8 @@ const { PINNED_PROXY } = require('../lib/proxy-installer.js');
 const ENTRY = path.join(__dirname, '..', 'bin', 'minigate.js');
 const FAKE_PROXY_CLI = path.join(__dirname, 'support', 'fake-proxy-cli.js');
 
-// `oauth` installs a fake proxy binary answering `auth` with these exit codes, e.g. { codex: 0 }.
-// `gatewayOff` makes the gateway answer as a turned-off one does.
+// `oauth`: exit codes of the fake proxy's `auth status`, 0 is logged in.
 async function setup(t, { gatewayAnswer = 200, gatewayOff = false, oauth } = {}) {
-  // Stands in for the running gateway's control path.
   const gateway = await startFakeUpstream((_req, res) => {
     res.writeHead(gatewayAnswer, { 'content-type': 'application/json' });
     res.end(gatewayAnswer === 200 ? JSON.stringify({ ok: true, turnedOff: gatewayOff }) : '{"type":"error","error":{"type":"api_error","message":"minigate: could not restart the proxy: boom"}}');

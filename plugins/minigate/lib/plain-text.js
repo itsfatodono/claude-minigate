@@ -1,9 +1,5 @@
 'use strict';
 
-// Turns terminal output into plain lines for the pane: escape sequences (CSI,
-// OSC and the other string sequences) and every control character but the
-// newline go; a tab becomes a space. A sequence split across chunks is still
-// removed whole.
 const { Transform } = require('node:stream');
 const { StringDecoder } = require('node:string_decoder');
 

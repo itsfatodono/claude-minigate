@@ -1,12 +1,6 @@
 'use strict';
 
-// The Reconciler makes Claude Code's files match a target: one Generated agent
-// and one discovery cache entry per target model, and minigate's wiring in the
-// global settings.json. Running it again with the same target changes nothing.
-//
-// A target is { wired, models, pins }: whether Claude Code is wired to the
-// Router, [{ provider, nativeModel, id }], and { <alias>: <pin> }.
-// EMPTY_TARGET is minigate turned off.
+// Running it again with the same target changes nothing.
 const path = require('node:path');
 const { readCatalog, CatalogUnavailableError } = require('./catalog.js');
 const { syncDiscoveryCache } = require('./discovery-cache.js');
@@ -19,14 +13,11 @@ const EMPTY_TARGET = Object.freeze({ wired: false, models: Object.freeze([]), pi
 
 class ReconcileInputError extends Error {}
 
-// What reconcileState rejects with when its inputs cannot be read, before it
-// changed anything; any other error is a fault in minigate.
+// Rejected before anything changed; any other error is a fault in minigate.
 function isReconcileInputError(error) {
   return [ReconcileInputError, CatalogUnavailableError, SettingsUnreadableError, StateUnreadableError].some((type) => error instanceof type);
 }
 
-// The Catalog models that are Selected, of an enabled Provider that is logged
-// in. `logins` maps a Provider to its auth status; only 'present' counts.
 function planTarget({ state, catalog, logins, pins }) {
   const models = catalog
     .filter(({ provider, nativeModel }) => isEnabled(state, provider) && isSelected(state, provider, nativeModel) && logins[provider] === 'present')
@@ -34,10 +25,6 @@ function planTarget({ state, catalog, logins, pins }) {
   return { wired: true, models, pins };
 }
 
-// `claudeDir` is Claude Code's config dir (CLAUDE_CONFIG_DIR or ~/.claude);
-// `routerUrl` is the Router's URL, the value minigate wires and later
-// recognises as its own; `pinsFile` is the Pin detector's record, which says
-// which pin values are minigate's.
 function reconcile(target, { claudeDir, routerUrl, pinsFile }) {
   const settingsFile = path.join(claudeDir, 'settings.json');
   const settings = readSettings(settingsFile);
@@ -51,12 +38,8 @@ function reconcile(target, { claudeDir, routerUrl, pinsFile }) {
   };
 }
 
-// Reads State, the Catalog and Provider auth, then reconciles to what they
-// allow; a State that is turned off is the empty target, read from nothing
-// else. Throws ReconcileInputError, changing nothing on disk, when a Provider
-// in use cannot say whether it is logged in: its models must neither stay
-// on a guess nor vanish on a hiccup.
-// `claudeCommand` starts the installed Claude Code, e.g. ['claude'].
+// An unknown login throws before anything changes: the Provider's models must
+// neither stay on a guess nor vanish on a hiccup.
 async function reconcileState({ stateFile, auth, proxyUrl, claudeDir, routerUrl, pinsFile, claudeCommand }) {
   const state = await readState(stateFile);
   if (state.turnedOff) return reconcile(EMPTY_TARGET, { claudeDir, routerUrl, pinsFile });
@@ -71,8 +54,6 @@ async function reconcileState({ stateFile, auth, proxyUrl, claudeDir, routerUrl,
   return reconcile(planTarget({ state, catalog, logins, pins }), { claudeDir, routerUrl, pinsFile });
 }
 
-// reconcileState for the pane: resolves to {}, or says what the user must
-// know, `reconcileError` when it could not run and `agentsNotWritten`.
 async function reconcileReporting(inputs) {
   let result;
   try {

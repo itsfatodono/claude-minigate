@@ -8,8 +8,6 @@ const { isJsonObject } = require('./json-object.js');
 
 class StateUnreadableError extends Error {}
 
-// A missing file is the state nobody has chosen anything in yet. `stamp`
-// changes whenever the file is replaced.
 async function readState(file) {
   let text;
   let stamp;
@@ -39,10 +37,8 @@ function parseState(file, text) {
 
 const updates = new Map();
 
-// `change` edits the file's whole JSON object in place; every field it does
-// not touch is written back as found. Updates from this process run one at a
-// time; the mod runs its commands one at a time, so no other writer races
-// them. A file that cannot be parsed is never overwritten: StateUnreadableError instead.
+// Serialised only within this process: the pane runs its commands one at a
+// time, so no other writer races them.
 function updateState(file, change) {
   const previous = updates.get(file) ?? Promise.resolve();
   const next = previous.catch(() => {}).then(() => replaceState(file, change));

@@ -1,8 +1,5 @@
 'use strict';
 
-// Whether a Provider has a credential, and the Login and Logout that change
-// it. An OAuth answer from `auth status` is kept until State changes or `ttlMs`
-// passes, which bounds how long a Logout made outside the pane goes unnoticed.
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -16,12 +13,9 @@ const DEFAULT_TTL_MS = 60000;
 // Asks the login flow for plain output; `pane login` still filters what it prints.
 const PLAIN_OUTPUT_ENV = { NO_COLOR: '1', TERM: 'dumb' };
 
-// `proxyCommand` resolves to the argv of the proxy binary (plus any leading
-// arguments). `keyStatus(provider)` answers for a key-based Provider; by
-// default its key file does. The gateway answers from readProxyKeys instead,
-// as the running proxy was started with it.
+// The gateway passes its own `keyStatus`: the keys the running proxy was started with.
 function createProviderAuth({ proxyCommand, keysDir, ttlMs = DEFAULT_TTL_MS, keyStatus = (provider) => keyFileStatus(keysDir, provider) }) {
-  // provider -> { answer: Promise, at, stateStamp }; a running check is shared too.
+  // `ttlMs` bounds how long a Logout made outside the pane goes unnoticed.
   const known = new Map();
 
   function oauthStatus(provider, stateStamp) {
@@ -55,9 +49,7 @@ function createProviderAuth({ proxyCommand, keysDir, ttlMs = DEFAULT_TTL_MS, key
     status(provider, stateStamp) {
       return kindOf(provider).status(provider, stateStamp);
     },
-    // Runs an OAuth Provider's login flow with no TTY and stdin closed, its
-    // output piped into `stdout` and `stderr` as it comes, until it ends or
-    // `signal` aborts it. Resolves to the flow's exit code (null when killed).
+    // Resolves to the flow's exit code, null when killed.
     async login(provider, { stdout, stderr, signal }) {
       const [command, ...leading] = await proxyArgv(proxyCommand);
       return new Promise((resolve, reject) => {
@@ -75,14 +67,13 @@ function createProviderAuth({ proxyCommand, keysDir, ttlMs = DEFAULT_TTL_MS, key
         });
       });
     },
-    // The key is the Login of a key-based Provider. Error messages never carry it.
+    // Error messages must never carry the key.
     saveKey(provider, key) {
       if (PROVIDERS[provider]?.auth !== 'key') throw new Error(`${provider} logs in without a key`);
       const value = key.trim();
       if (!value) throw new Error('the key is empty');
       writeFileAtomic(path.join(ownerOnlyDir(keysDir), provider), value, { mode: 0o600 });
     },
-    // Deletes the credential; rejects with the proxy's reason.
     async logout(provider) {
       known.delete(provider);
       await kindOf(provider).logout(provider);
@@ -146,7 +137,6 @@ async function keyFileStatus(keysDir, provider) {
   return (await readKeyFile(keysDir, provider)).login;
 }
 
-// Resolves to { key, login }: the key (null when there is none) and the login status it gives.
 async function readKeyFile(keysDir, provider) {
   try {
     const key = (await fs.promises.readFile(path.join(keysDir, provider), 'utf8')).trim() || null;
@@ -157,8 +147,7 @@ async function readKeyFile(keysDir, provider) {
   }
 }
 
-// The proxy's launch: `env` holds only the keys in minigate's files, never a fallback variable, and `logins`
-// the login status each key-based Provider has with that env.
+// Only minigate's key files count: the fallback variables are unset, never inherited.
 async function readProxyKeys(keysDir) {
   const env = {};
   const logins = {};

@@ -1,12 +1,7 @@
 'use strict';
 
-// Seam 1 harness: a real Router on an ephemeral port facing a fake Anthropic
-// upstream and a fake proxy, a fake OpenCode Go model catalog and a fake proxy
-// CLI for `auth status`, with its own State file, learned.json, key folder and
-// Grok model cache, plus a raw HTTP client that sends exact bytes. The stand-in
-// supervisor reads the key files at every ensureRunning, as if it restarted
-// the proxy each time; `realProxy` runs the fake proxy under the real
-// supervisor instead, and `proxySupervisor` replaces the supervisor.
+// The stand-in supervisor reads the key files at every ensureRunning, as if it
+// restarted the proxy each time; `realProxy` uses the real supervisor instead.
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -16,8 +11,6 @@ const { createProxySupervisor } = require('../../lib/proxy-supervisor.js');
 const { readProxyKeys } = require('../../lib/provider-auth.js');
 const { startFakeUpstream } = require('./fake-upstream.js');
 
-// `learned` is a learned.json the gateway finds when it starts. `relayIdleMs`
-// is how long a turned-off gateway waits for a request; its exit is recorded in `idleExits`.
 async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, opencodeModels: respondOpencodeModels, proxySupervisor: givenSupervisor, realProxy = false, routeLogMaxBytes, authTtlMs, learned, relayIdleMs } = {}) {
   const anthropic = await startFakeUpstream(respondAnthropic);
   const proxy = await startFakeUpstream(respondProxy);
@@ -30,7 +23,6 @@ async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, 
   const keysDir = path.join(dir, 'keys');
   const authFile = path.join(dir, 'proxy-auth.json');
   const grokModelsCache = path.join(dir, 'grok', 'models_cache.json');
-  // What the Router asked of the stand-in proxy supervisor.
   const proxyCalls = [];
   const idleExits = [];
   const proxySupervisor = givenSupervisor ?? (realProxy ? createProxySupervisor({
@@ -74,7 +66,7 @@ async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, 
       fs.writeFileSync(`${stateFile}.tmp`, typeof state === 'string' ? state : JSON.stringify(state));
       fs.renameSync(`${stateFile}.tmp`, stateFile);
     },
-    // Exit codes of `claude-code-proxy <provider> auth status`, e.g. { codex: 0 }.
+    // Exit codes of `auth status`: 0 is logged in.
     setAuth: (codes) => fs.writeFileSync(authFile, JSON.stringify(codes)),
     authCalls: () => (fs.existsSync(`${authFile}.calls`) ? fs.readFileSync(`${authFile}.calls`, 'utf8').split('\n').filter(Boolean) : []),
     writeKey: (provider, key) => {
@@ -127,7 +119,6 @@ function readJsonl(file) {
   return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 }
 
-// Raw headers as [lowercased name, value] pairs, for comparing what arrived.
 function headerPairs(rawHeaders) {
   const pairs = [];
   for (let i = 0; i < rawHeaders.length; i += 2) pairs.push([rawHeaders[i].toLowerCase(), rawHeaders[i + 1]]);

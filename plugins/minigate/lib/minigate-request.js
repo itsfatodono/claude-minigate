@@ -1,8 +1,5 @@
 'use strict';
 
-// What a request for a Minigate model id goes through before the proxy:
-// admission, the Request transforms with the model's effort data, and the
-// Context sentry. Nothing here talks to the proxy.
 const { admit } = require('./admission.js');
 const { createContextSentry } = require('./context-sentry.js');
 const { createEffortTables, requestedEffort, rejectedEfforts } = require('./effort-clamp.js');
@@ -11,17 +8,12 @@ const { createModelLimits } = require('./model-limits.js');
 const { createOpenCodeModels } = require('./opencode-models.js');
 const { transformRequest } = require('./request-transforms.js');
 
-// `providerModels` says where the Providers' own model data is:
-// `opencodeModelsUrl` and `grokModelsCache` (see model-limits.js).
 function createMinigateRequests({ stateFile, auth, learnedFile, providerModels }) {
   const opencodeModels = createOpenCodeModels({ url: providerModels.opencodeModelsUrl });
   const sentry = createContextSentry({ limits: createModelLimits({ opencodeModels, grokModelsCache: providerModels.grokModelsCache }) });
   const effortLevels = createEffortTables({ opencodeModels });
   const learned = createLearned({ file: learnedFile });
 
-  // `request` is the parsed body. Resolves to { refusal, model? } or to
-  // { model, body, watch, efforts() }: `body` goes to the proxy, `watch` is
-  // for the relay, and efforts() says what was asked and what went out last.
   async function prepare({ id, request, path, headers }) {
     const admitted = await admit(id, { stateFile, auth });
     if (admitted.reason) return { refusal: admitted, model: admitted.model };

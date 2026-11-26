@@ -1,8 +1,5 @@
 'use strict';
 
-// The Catalog: every model the proxy offers right now, read from its
-// `GET /v1/models`. Nothing is kept between reads; State only remembers which
-// models the user has already seen, so the rest can be shown as new.
 const { encodeModelId } = require('./model-id.js');
 const { isProvider } = require('./providers.js');
 const { isSeen } = require('./state.js');
@@ -11,7 +8,6 @@ const FETCH_TIMEOUT_MS = 10000;
 
 class CatalogUnavailableError extends Error {}
 
-// Resolves to [{ provider, nativeModel, id, isNew }] in the proxy's order.
 async function readCatalog({ proxyUrl, state }) {
   let body;
   try {
@@ -29,9 +25,8 @@ async function readCatalog({ proxyUrl, state }) {
 }
 
 // The proxy names the Provider only inside `display_name`: "<id> (<provider>)".
-// Entries that can have no Minigate model id are dropped. Ids carry [1m], so
-// Claude Code knows the window instead of warning that it guesses one; the
-// Context sentry guards a smaller real window.
+// Ids carry [1m] so Claude Code does not warn that it guesses the window;
+// the Context sentry guards the real one.
 function catalogModel(entry) {
   if (typeof entry?.id !== 'string' || typeof entry.display_name !== 'string') return null;
   const match = /\(([^()]+)\)$/.exec(entry.display_name);

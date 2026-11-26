@@ -1,8 +1,7 @@
 'use strict';
 
-// Generated agents live in `<claude dir>/agents/minigate/`, one file per
-// target model. minigate owns a file only when it carries the marker line: an
-// unmarked file is never overwritten or deleted, whatever its name.
+// minigate owns a file only when it carries the marker line: an unmarked
+// file is never overwritten or deleted, whatever its name.
 const fs = require('node:fs');
 const path = require('node:path');
 const { writeFileAtomic } = require('./atomic-file.js');
@@ -11,10 +10,6 @@ const { shortModelId } = require('./model-id.js');
 const MARKER = '<!-- generated-by: minigate -->';
 const OWN_DIR = 'minigate';
 
-// `agentsRoot` is Claude Code's `agents` folder; `models` are target models
-// ({ provider, nativeModel, id }). Returns the file names written and removed,
-// the ones left alone because they are not minigate's (`foreign`), and the
-// agent names not written because another agent file uses them (`nameTaken`).
 function syncGeneratedAgents(agentsRoot, models) {
   const agentsDir = path.join(agentsRoot, OWN_DIR);
   const result = { written: [], removed: [], foreign: [], nameTaken: [] };
@@ -48,9 +43,7 @@ function syncGeneratedAgents(agentsRoot, models) {
   return result;
 }
 
-// Claude Code knows an agent by its `name:`, wherever its file sits under
-// agents/. Maps each name to a file holding it, relative to `agentsRoot`;
-// minigate's own files and the foreign files already reported do not count.
+// Claude Code knows an agent by its `name:`, wherever its file sits under agents/.
 function namesOfOtherAgents(agentsRoot, agentsDir, foreign) {
   const skip = new Set(foreign.map((file) => path.join(agentsDir, file)));
   const names = new Map();
@@ -79,7 +72,6 @@ function agentFilesUnder(dir) {
   });
 }
 
-// The `name:` of the front matter, or null without one.
 function agentName(text) {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   const line = front?.[1].split(/\r?\n/).find((l) => /^name\s*:/.test(l));

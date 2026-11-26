@@ -1,7 +1,5 @@
 'use strict';
 
-// A stand-in for the proxy's GitHub release: serves release assets from
-// memory on an ephemeral port and records which paths were asked for.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');

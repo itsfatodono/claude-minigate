@@ -1,7 +1,5 @@
 'use strict';
 
-// The log of a process minigate starts: past LOG_MAX_BYTES it becomes
-// `<file>.1` (replacing the previous one) before the next process appends.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -14,7 +12,7 @@ function rotateLog(file) {
   } catch {}
 }
 
-// A file descriptor to hand a child as its stdout and stderr; the caller closes it.
+// The caller closes the descriptor.
 function openLog(file) {
   rotateLog(file);
   return fs.openSync(file, 'a', 0o600);

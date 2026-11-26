@@ -1,10 +1,7 @@
 'use strict';
 
-// minigate's wiring in Claude Code's global settings.json: the `env` keys that
-// send Claude Code to the Router, make it read the discovery cache, and pin
-// the Opus, Sonnet and Fable aliases. Wiring overwrites whatever those keys
-// held; unwiring removes a key only while it still holds a value minigate
-// wrote, so someone else's later wiring survives.
+// Unwiring removes a key only while it still holds a value minigate wrote,
+// so someone else's later wiring survives.
 const fs = require('node:fs');
 const { writeFileAtomic } = require('./atomic-file.js');
 const { isJsonObject } = require('./json-object.js');
@@ -30,16 +27,13 @@ function readSettings(file) {
   return parsed;
 }
 
-// Returns 'wrote' or 'unchanged'. `settings` is what readSettings returned;
-// `pins` maps an alias to its pin and `ownedPins` an alias to every pin value
-// minigate may have written there.
 function syncWiring(file, settings, { wired, routerUrl, pins, ownedPins }) {
   const env = { ...settings.env };
   for (const [key, value] of Object.entries(wiringEnv(routerUrl))) {
     if (wired) env[key] = value;
     else if (env[key] === value) delete env[key];
   }
-  // The retired socket wiring of model-gateway would send Claude Code past the Router.
+  // model-gateway's socket wiring would send Claude Code past the Router.
   if (wired) delete env.ANTHROPIC_UNIX_SOCKET;
   for (const alias of Object.keys(ownedPins)) {
     const key = `ANTHROPIC_DEFAULT_${alias.toUpperCase()}_MODEL`;
