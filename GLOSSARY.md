@@ -18,6 +18,10 @@ _Avoid_: Upstream id, backend id
 The name a model is shown under in Claude Code: `claude-mg-<provider>-<native-model-id>`. It contains both the provider and the model. It never contains `opus`, `sonnet`, `haiku` or `fable`.
 _Avoid_: Gateway id, alias, picker id
 
+**Direct provider**:
+A Provider minigate talks to itself, without the proxy. OpenCode Go is one; every other Provider goes through the proxy.
+_Avoid_: Native provider, passthrough provider
+
 **Catalog**:
 The full list of models a provider offers at a given moment.
 _Avoid_: Model list, registry

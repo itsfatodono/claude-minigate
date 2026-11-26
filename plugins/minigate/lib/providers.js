@@ -21,7 +21,7 @@ const PROVIDERS = {
   },
   cursor: { auth: 'oauth', login: 'login', isOverflow: overflowIn502, transforms: COMMON_TRANSFORMS },
   grok: { auth: 'oauth', login: 'device', isOverflow: overflowIn502, contextLimit: 'grok-models-cache', transforms: COMMON_TRANSFORMS },
-  kimi: { auth: 'oauth', login: 'login', isOverflow: overflowIn502, transforms: COMMON_TRANSFORMS },
+  kimi: { auth: 'oauth', login: 'login', isOverflow: overflowIn502, transforms: [...COMMON_TRANSFORMS, 'systemTurnsAsUserText'] },
   opencode: {
     auth: 'key',
     keyEnv: ['CCP_OPENCODE_API_KEY', 'OPENCODE_API_KEY'],
@@ -30,7 +30,7 @@ const PROVIDERS = {
     isOverflow: (status, error) => status >= 400 && status < 500 && !NOT_OVERFLOW_4XX.has(status) && OVERFLOW_WORDING.test(error.message),
     contextLimit: 'opencode-catalog',
     effortLevels: 'opencode-catalog',
-    transforms: COMMON_TRANSFORMS,
+    transforms: [...COMMON_TRANSFORMS, 'systemTurnsAsUserText'],
   },
 };
 

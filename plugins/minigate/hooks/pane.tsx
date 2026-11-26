@@ -165,6 +165,7 @@ function providerControls($: any, e: any, provider: PaneProvider, pending: PaneP
   }
   return (
     <Box flexDirection="column">
+      {/* Other mods' ui.input hooks see the key as it is typed. */}
       {keyInput ? (
         <Input key={keyInput.key} label={`${p} key`} submitLabel="save"
           placeholder={`${provider.login.status === 'present' ? 'paste a new key' : 'paste your key'} · shown while typed${busy('key')}`}

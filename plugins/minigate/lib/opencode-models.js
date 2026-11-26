@@ -14,7 +14,7 @@ function createOpenCodeModels({ url, now = Date.now }) {
 
   function models() {
     if (catalog && now() < catalog.expires) return catalog.models;
-    const fetched = fetchModels(url).then(
+    const fetched = fetchOpenCodeModels(url).then(
       (found) => found,
       (error) => {
         console.error(`minigate: cannot read the OpenCode Go model catalog: ${error.message}`);
@@ -33,7 +33,7 @@ function createOpenCodeModels({ url, now = Date.now }) {
   };
 }
 
-async function fetchModels(url) {
+async function fetchOpenCodeModels(url) {
   const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
   const parsed = await res.json();
@@ -44,4 +44,4 @@ async function fetchModels(url) {
   return models;
 }
 
-module.exports = { createOpenCodeModels };
+module.exports = { createOpenCodeModels, fetchOpenCodeModels };

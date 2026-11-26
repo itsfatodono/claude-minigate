@@ -55,11 +55,16 @@ test('concurrent and later callers share the one running proxy', async (t) => {
 });
 
 test('a proxy that died is started again by the next caller, whose request then succeeds', async (t) => {
-  const proxy = supervisor(t);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'minigate-died-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const pidFile = path.join(dir, 'proxy.pid');
+  const proxy = supervisor(t, { pidFile });
   const { url } = await proxy.ensureRunning();
   const { pid } = await whoAnswers(url);
   process.kill(pid, 'SIGKILL');
-  await waitUntilDead(pid);
+  // Not the pid: on Windows a killed pid reads as dead while it still holds the
+  // port. The supervisor forgets its child once it is gone.
+  await waitUntilMissing(pidFile);
 
   const { url: again } = await proxy.ensureRunning();
 
@@ -212,6 +217,6 @@ function isAlive(pid) {
   }
 }
 
-async function waitUntilDead(pid) {
-  while (isAlive(pid)) await new Promise((resolve) => setTimeout(resolve, 10));
+async function waitUntilMissing(file) {
+  while (fs.existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 10));
 }

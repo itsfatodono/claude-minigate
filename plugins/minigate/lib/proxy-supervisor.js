@@ -134,13 +134,29 @@ function readRecord(file) {
 async function stopOrphan(file) {
   const record = readRecord(file);
   if (!record) return;
-  if (await commandLineOf(record.pid) === record.command.join(' ')) {
-    process.kill(record.pid, 'SIGTERM');
-    const deadline = Date.now() + ORPHAN_STOP_MS;
-    while (isAlive(record.pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, HEALTH_POLL_MS));
-    if (isAlive(record.pid)) process.kill(record.pid, 'SIGKILL');
-  }
+  if (await commandLineOf(record.pid) === record.command.join(' ')) await terminate(record.pid);
   fs.rmSync(file, { force: true });
+}
+
+// Resolves once the process is gone, its port with it.
+function terminate(pid) {
+  return process.platform === 'win32' ? terminateOnWindows(pid) : terminateOnPosix(pid);
+}
+
+async function terminateOnPosix(pid) {
+  process.kill(pid, 'SIGTERM');
+  const deadline = Date.now() + ORPHAN_STOP_MS;
+  while (isAlive(pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, HEALTH_POLL_MS));
+  if (isAlive(pid)) process.kill(pid, 'SIGKILL');
+}
+
+// A killed Windows process stops counting as alive while it still holds its
+// port; only its handle, held from before the kill, signals when it is gone.
+function terminateOnWindows(pid) {
+  const script = `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { try { $p.Kill() } catch {}; [void]$p.WaitForExit(${ORPHAN_STOP_MS}) }`;
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: ORPHAN_STOP_MS + 10000 }, () => resolve());
+  });
 }
 
 // Windows quotes arguments that hold spaces; its quotes are dropped before comparing.

@@ -65,6 +65,35 @@ function loadedTool(tool, referenced) {
   return [rest];
 }
 
+// The proxy moves `role: "system"` turns, which misses the prompt cache; as user text in
+// place, each request extends the last. Dropped `tool_addition` blocks name Claude-only tools.
+function systemTurnsAsUserText(payload) {
+  if (!Array.isArray(payload.messages) || !payload.messages.some((m) => m?.role === 'system')) return payload;
+  const messages = [];
+  for (const message of payload.messages) {
+    if (message?.role !== 'system') {
+      messages.push(message);
+      continue;
+    }
+    const notices = systemText(message.content).map((text) => ({ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }));
+    if (notices.length === 0) continue;
+    const previous = messages.at(-1);
+    if (previous?.role === 'user') messages[messages.length - 1] = { ...previous, content: [...asBlocks(previous.content), ...notices] };
+    else messages.push({ role: 'user', content: notices });
+  }
+  return { ...payload, messages };
+}
+
+function systemText(content) {
+  if (typeof content === 'string') return content ? [content] : [];
+  if (!Array.isArray(content)) return [];
+  return content.filter((block) => block?.type === 'text' && block.text).map((block) => block.text);
+}
+
+function asBlocks(content) {
+  return typeof content === 'string' ? [{ type: 'text', text: content }] : content;
+}
+
 function cleanSchemas(payload, { model }) {
   let tools;
   try {
@@ -79,6 +108,7 @@ function cleanSchemas(payload, { model }) {
 // Applied in this order.
 const TRANSFORMS = [
   { name: 'resolveDeferredTools', apply: resolveDeferredTools },
+  { name: 'systemTurnsAsUserText', apply: systemTurnsAsUserText },
   { name: 'stripPlanTools', apply: stripPlanTools },
   { name: 'cleanToolSchemas', apply: cleanSchemas },
   { name: 'clampEffort', apply: clampEffort },

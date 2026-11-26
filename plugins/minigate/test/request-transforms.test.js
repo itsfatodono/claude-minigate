@@ -146,3 +146,75 @@ test('deferred tools are resolved for every Provider, and none is sent before a 
 
   assert.deepEqual(h.proxy.requests.map((r) => JSON.parse(r.body).tools), models.map(() => [tool('Read')]));
 });
+
+const systemTurn = (...content) => ({ role: 'system', content });
+const reminder = (text) => ({ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` });
+const toolAddition = (name) => ({ type: 'tool_addition', tool: { type: 'tool_reference', name } });
+
+async function opencodeHarness(t) {
+  const h = await harness(t, { opencode: { enabled: true, selected: ['opencode-go/kimi-k3'] } });
+  h.writeKey('opencode', 'oc_sk_test-key');
+  return h;
+}
+
+test('a system turn reaches an OpenCode Go model as user text where Claude Code put it', async (t) => {
+  const h = await opencodeHarness(t);
+  const request = {
+    model: 'claude-mg-opencode-kimi-k3',
+    max_tokens: 8,
+    messages: [
+      { role: 'user', content: 'hi' },
+      systemTurn({ type: 'text', text: 'Docs tools are ready', cache_control: { type: 'ephemeral' } }, toolAddition('Docs')),
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'step1' }] },
+      { role: 'system', content: 'An MCP server failed to connect' },
+    ],
+  };
+
+  await h.send({ body: JSON.stringify(request) });
+
+  assert.deepEqual(JSON.parse(h.proxy.requests[0].body).messages, [
+    { role: 'user', content: [{ type: 'text', text: 'hi' }, reminder('Docs tools are ready')] },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'step1' }, reminder('An MCP server failed to connect')] },
+  ]);
+});
+
+test('a system turn changes nothing before it, so each OpenCode Go request extends the one before', async (t) => {
+  const h = await opencodeHarness(t);
+  const first = [{ role: 'user', content: 'hi' }, systemTurn({ type: 'text', text: 'Docs tools are ready' })];
+  const second = [
+    ...first,
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'step1' }] },
+    { role: 'system', content: 'An MCP server failed to connect' },
+  ];
+  // Claude Code sends an earlier system turn as a plain string on later requests.
+  const third = second.map((m, i) => (i === 1 ? { role: 'system', content: 'Docs tools are ready' } : m));
+
+  for (const messages of [first, second, third]) {
+    await h.send({ body: JSON.stringify({ model: 'claude-mg-opencode-kimi-k3', max_tokens: 8, messages }) });
+  }
+
+  const [a, b, c] = h.proxy.requests.map((r) => JSON.parse(r.body).messages);
+  assert.deepEqual(b.slice(0, a.length), a);
+  assert.deepEqual(c, b);
+});
+
+test('system turns become user text for Kimi too, and are left to the proxy for the other Providers', async (t) => {
+  const h = await harness(t, {
+    kimi: { enabled: true, selected: ['kimi-k3'] },
+    codex: { enabled: true, selected: ['gpt-6.1-sol'] },
+    grok: { enabled: true, selected: ['grok-5'] },
+    cursor: { enabled: true, selected: ['composer-2'] },
+  });
+  h.setAuth({ codex: 0, kimi: 0, grok: 0, cursor: 0 });
+  const messages = [{ role: 'user', content: 'hi' }, { role: 'system', content: 'An MCP server failed to connect' }];
+  const models = ['claude-mg-kimi-kimi-k3', 'claude-mg-codex-gpt-6.1-sol', 'claude-mg-grok-grok-5', 'claude-mg-cursor-composer-2'];
+
+  for (const model of models) await h.send({ body: JSON.stringify({ model, max_tokens: 8, messages }) });
+
+  const [kimi, ...others] = h.proxy.requests.map((r) => JSON.parse(r.body).messages);
+  assert.deepEqual(kimi, [{ role: 'user', content: [{ type: 'text', text: 'hi' }, reminder('An MCP server failed to connect')] }]);
+  assert.deepEqual(others, models.slice(1).map(() => messages));
+});

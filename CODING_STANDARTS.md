@@ -8,13 +8,33 @@ Fixes are strategic, in John Ousterhout's sense (_A Philosophy of Software Desig
 
 ## Comments
 
-A comment says why, never what. Write one only for what the code cannot say: a reason, a constraint, a contract callers rely on, a trap (units, what null means, ordering, a platform quirk). If the names already tell the reader what happens, the comment is a finding.
+The default is no comment. Write one only when a reader of the code on screen would get something wrong without it: a reason, a constraint, a trap (units, what null means, ordering, a platform quirk). A comment that fails this test is a finding however short it is: delete it, don't shorten it.
 
-- One or two lines. A comment longer than the code it sits on is a finding; when the why needs more, the code usually needs a better name or a split.
+- What the code already shows gets no comment, even a contract callers rely on: names, types, an early return, a throw, a `?? null`, a check in the caller, an error's class name. `/// The user's email.` above `String email` is a finding. A comment that defines what a name means asks for a better name.
+- One or two lines, never longer than the code it sits on. When the why needs more, the code usually needs a better name or a split.
 - No history: "used to be", "changed from", "now we", fix and ticket stories go in the commit message. The comments must not reveal that the code was ever different.
-- No restating the name or type: `/// The user's email.` above `String email` is a finding. A comment that defines what a name means asks for a better name.
-- A doc comment on a public member states what callers can rely on, not how it is built.
+- A doc comment on a public member states what callers can rely on beyond the signature and body, not how it is built.
 - A diff that changes behaviour fixes or deletes the comments it made wrong.
+
+### Examples
+
+Bad: a real contract, but the body already shows it.
+
+```js
+// Returns null when the user is not found.
+function findUser(id) {
+  return users.get(id) ?? null;
+}
+```
+
+Good: a trap no line of code reveals.
+
+```js
+// Seconds, not milliseconds: the upstream's `expires_in`.
+const expiresAt = Date.now() + body.expires_in * 1000;
+```
+
+Bad: describes the widget, tells its history, and buries the one reason in the last line.
 
 ```dart
 /// The two answers a transcription needs, side by side under the player:
@@ -24,7 +44,7 @@ A comment says why, never what. Write one only for what the code cannot say: a r
 /// because the embedded side sheet gets narrow enough to need two lines.
 ```
 
-Good:
+Good: only the reason.
 
 ```dart
 /// [Wrap], not a row: the embedded side sheet can be too narrow for one line.

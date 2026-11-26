@@ -6,6 +6,18 @@ The full suite runs once, at the very end, when the whole job is done (the spec,
 
 This holds over any skill, ticket or doc that asks for a wider or earlier run.
 
+Every test command loads the preload, which keeps tests away from the real `~/.claude`, a running gateway, the real APIs and GitHub:
+
+```
+node --require ./plugins/minigate/test/isolate-home.js --test plugins/minigate/test/<file>.test.js
+npm test   # full suite
+```
+
+The pane's own tests run in Claude Code's mod test kit, not in `npm test`: `claude plugin test plugins/minigate`.
+
+- **Seam 1**: `test/support/router.js` starts a real Router facing a fake Anthropic upstream, a fake proxy, a fake OpenCode Go catalog and a fake proxy CLI. Tests send exact bytes and check what each fake received and the route log.
+- **Seam 2**: `test/support/reconciler.js` runs the Reconciler against a temp Claude config dir, State file and key folder with a fake proxy, and tests read what it left on disk.
+
 ## Fixes
 
 Fix strategically, in Ousterhout's sense: remove the cause, so the result has

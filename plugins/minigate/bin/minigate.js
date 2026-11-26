@@ -100,6 +100,7 @@ function reconcileInputs(config, command) {
     stateFile: config.stateFile,
     auth: createProviderAuth({ proxyCommand: proxyCommandFor(config), keysDir: config.keysDir }),
     proxyUrl: `http://127.0.0.1:${config.proxyPort}`,
+    opencodeModelsUrl: config.opencodeModelsUrl,
     claudeDir: config.claudeDir,
     routerUrl: `http://127.0.0.1:${config.routerPort}`,
     pinsFile: config.pinsFile,

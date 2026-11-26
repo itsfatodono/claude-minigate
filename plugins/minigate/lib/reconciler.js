@@ -40,10 +40,10 @@ function reconcile(target, { claudeDir, routerUrl, pinsFile }) {
 
 // An unknown login throws before anything changes: the Provider's models must
 // neither stay on a guess nor vanish on a hiccup.
-async function reconcileState({ stateFile, auth, proxyUrl, claudeDir, routerUrl, pinsFile, claudeCommand }) {
+async function reconcileState({ stateFile, auth, proxyUrl, opencodeModelsUrl, claudeDir, routerUrl, pinsFile, claudeCommand }) {
   const state = await readState(stateFile);
   if (state.turnedOff) return reconcile(EMPTY_TARGET, { claudeDir, routerUrl, pinsFile });
-  const catalog = await readCatalog({ proxyUrl, state });
+  const catalog = await readCatalog({ proxyUrl, opencodeModelsUrl, state });
   const logins = {};
   for (const provider of providersInUse(state)) {
     const login = await auth.status(provider, state.stamp);

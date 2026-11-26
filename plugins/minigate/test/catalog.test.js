@@ -45,3 +45,32 @@ test('the Catalog takes the Provider from display_name, drops Claude-family entr
 test('a proxy that does not answer is reported, not read as an empty Catalog', async () => {
   await assert.rejects(readCatalog({ proxyUrl: 'http://127.0.0.1:9', state: { providers: {} } }), CatalogUnavailableError);
 });
+
+async function fakeOpenCodeCatalog(t, ids) {
+  const catalog = await startFakeUpstream((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ object: 'list', data: ids.map((id) => ({ id, object: 'model' })) }));
+  });
+  t.after(catalog.close);
+  return `${catalog.url}/models`;
+}
+
+const proxyWithOpenCode = (t) => fakeProxy(t, [model('gpt-6-astra', 'codex'), model('opencode-go/glm-5.3', 'opencode'), model('opencode-go/omen-alpha', 'opencode')]);
+const nativeModels = (catalog) => catalog.map((m) => m.nativeModel);
+
+test('OpenCode Go models its own catalog no longer lists are left out of the Catalog', async (t) => {
+  const proxy = await proxyWithOpenCode(t);
+  const opencodeModelsUrl = await fakeOpenCodeCatalog(t, ['glm-5.3', 'hy4']);
+
+  const catalog = await readCatalog({ proxyUrl: proxy.url, opencodeModelsUrl, state: { providers: {} } });
+
+  assert.deepEqual(nativeModels(catalog), ['gpt-6-astra', 'opencode-go/glm-5.3']);
+});
+
+test('every OpenCode Go model the proxy offers stays when OpenCode Go\'s catalog cannot be read', async (t) => {
+  const proxy = await proxyWithOpenCode(t);
+
+  const catalog = await readCatalog({ proxyUrl: proxy.url, opencodeModelsUrl: 'http://127.0.0.1:9/models', state: { providers: {} } });
+
+  assert.deepEqual(nativeModels(catalog), ['gpt-6-astra', 'opencode-go/glm-5.3', 'opencode-go/omen-alpha']);
+});
