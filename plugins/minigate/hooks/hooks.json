@@ -1,0 +1,18 @@
+{
+  "description": "minigate: starts the local gateway at session start if it is not already running, and adds the /minigate pane",
+  "modules": ["./pane.tsx"],
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/minigate.js", "start"],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

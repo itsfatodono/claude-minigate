@@ -1,0 +1,15 @@
+{
+  "name": "minigate",
+  "owner": {
+    "name": "minigate"
+  },
+  "description": "minigate: non-Claude models in Claude Code's /model list and subagents, through a small local gateway.",
+  "plugins": [
+    {
+      "name": "minigate",
+      "source": "./plugins/minigate",
+      "description": "A local gateway that forwards Claude models to Anthropic unchanged and brings selected non-Claude models into Claude Code.",
+      "version": "0.1.0"
+    }
+  ]
+}

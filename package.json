@@ -1,0 +1,11 @@
+{
+  "name": "minigate-repo",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --require ./plugins/minigate/test/isolate-home.js --test \"plugins/minigate/test/**/*.test.js\""
+  }
+}
