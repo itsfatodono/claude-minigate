@@ -73,38 +73,14 @@ test('a proxy that died is started again by the next caller, whose request then 
   assert.notEqual(answer.pid, pid);
 });
 
-test('the launch env is read at every start, so a restart takes what it says now', async (t) => {
-  let tag = 'first';
-  const proxy = supervisor(t, { launch: async () => ({ env: { FAKE_PROXY_TAG: tag } }) });
-  const first = await whoAnswers((await proxy.ensureRunning()).url);
-
-  tag = 'second';
-  const second = await whoAnswers((await proxy.restart()).url);
-
-  assert.equal(first.tag, 'first');
-  assert.equal(second.tag, 'second');
-  assert.notEqual(second.pid, first.pid);
-});
-
-test('a variable the launch env gives as undefined is not passed on from the gateway\'s own environment', async (t) => {
+test('a variable the env gives as undefined is not passed on from the gateway\'s own environment', async (t) => {
   process.env.FAKE_PROXY_TAG = 'inherited';
   t.after(() => { delete process.env.FAKE_PROXY_TAG; });
-  const proxy = supervisor(t, { launch: async () => ({ env: { FAKE_PROXY_TAG: undefined } }) });
+  const proxy = supervisor(t, { env: { FAKE_PROXY_TAG: undefined } });
 
   const answer = await whoAnswers((await proxy.ensureRunning()).url);
 
   assert.equal(answer.tag, null);
-});
-
-test('a caller during a restart gets the new proxy, never a second one', async (t) => {
-  const proxy = supervisor(t, { launch: async () => ({ env: { FAKE_PROXY_DRAIN_MS: '300' } }) });
-  const { pid: oldPid } = await whoAnswers((await proxy.ensureRunning()).url);
-
-  const [restarted, during] = (await Promise.all([proxy.restart(), proxy.ensureRunning()])).map((run) => run.url);
-
-  assert.equal(restarted, during);
-  assert.notEqual((await whoAnswers(during)).pid, oldPid);
-  assert.equal(isAlive(oldPid), false);
 });
 
 test('a proxy that exits before answering fails the call, and the next call tries again', async (t) => {

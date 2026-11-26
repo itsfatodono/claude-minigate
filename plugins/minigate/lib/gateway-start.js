@@ -2,7 +2,7 @@
 
 // The router port is the single-instance lock: of two gateways launched at
 // once, the second cannot bind and exits, and both callers find the first.
-const { HEALTH_PATH, APPLY_STATE_PATH, PROXY_RESTART_PATH } = require('./router.js');
+const { HEALTH_PATH, APPLY_STATE_PATH } = require('./router.js');
 const { spawnDetached } = require('./detach.js');
 
 const DEFAULT_START_TIMEOUT_MS = 10000;
@@ -51,21 +51,8 @@ async function applyGatewayState({ routerPort, timeoutMs = 110000 }) {
   return 'applied';
 }
 
-// 'turned-off' and 'gateway-not-running' are not failures: the proxy's next start reads the current keys.
-async function restartProxy({ routerPort, timeoutMs = 110000 }) {
-  try {
-    const res = await fetch(`http://127.0.0.1:${routerPort}${PROXY_RESTART_PATH}`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs) });
-    const body = await res.text();
-    if (!res.ok) return { outcome: 'failed', error: `the gateway on port ${routerPort} could not restart the proxy: HTTP ${res.status} ${body}` };
-    return { outcome: JSON.parse(body).turnedOff ? 'turned-off' : 'restarted' };
-  } catch (error) {
-    if (error.cause?.code === 'ECONNREFUSED') return { outcome: 'gateway-not-running' };
-    return { outcome: 'failed', error: `could not reach the gateway on port ${routerPort}: ${error.cause?.code || error.message}` };
-  }
-}
-
 function portTaken(port) {
   return new Error(`port ${port} is in use by something that is not minigate; stop it or set MINIGATE_ROUTER_PORT`);
 }
 
-module.exports = { ensureGatewayRunning, applyGatewayState, restartProxy };
+module.exports = { ensureGatewayRunning, applyGatewayState };

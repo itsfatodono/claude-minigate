@@ -5,11 +5,12 @@ const { loadConfig } = require('../lib/config.js');
 const { startRouter } = require('../lib/router.js');
 const { createProxySupervisor } = require('../lib/proxy-supervisor.js');
 const { ensureProxyInstalled } = require('../lib/proxy-installer.js');
-const { ensureGatewayRunning, applyGatewayState, restartProxy } = require('../lib/gateway-start.js');
-const { createProviderAuth, readProxyKeys } = require('../lib/provider-auth.js');
+const { ensureGatewayRunning, applyGatewayState } = require('../lib/gateway-start.js');
+const { createOpenCodeCatalog } = require('../lib/opencode-catalog.js');
+const { createProviderAuth } = require('../lib/provider-auth.js');
 const { reconcileState } = require('../lib/reconciler.js');
 const { readPaneView, setModelSelected, saveProviderKey, logoutProvider, setProviderEnabled, logIn } = require('../lib/pane-commands.js');
-const { isProvider } = require('../lib/providers.js');
+const { isProvider, PROXY_ENV } = require('../lib/providers.js');
 const { isTurnedOff } = require('../lib/state.js');
 const { turnOff, turnOn } = require('../lib/power.js');
 const { spawnDetached } = require('../lib/detach.js');
@@ -30,7 +31,7 @@ async function serve() {
   const proxy = createProxySupervisor({
     command: proxyCommand,
     port: config.proxyPort,
-    launch: () => readProxyKeys(config.keysDir),
+    env: PROXY_ENV,
     logFile: config.proxyLogFile,
     pidFile: config.proxyPidFile,
   });
@@ -41,8 +42,9 @@ async function serve() {
     proxyCommand,
     stateFile: config.stateFile,
     learnedFile: config.learnedFile,
+    keysDir: config.keysDir,
     routeLog: { file: config.routeLogFile },
-    providerModels: { opencodeModelsUrl: config.opencodeModelsUrl, grokModelsCache: config.grokModelsCache },
+    providerSettings: { opencodeBaseUrl: config.opencodeBaseUrl, opencodeCatalogFile: config.opencodeCatalogFile, grokModelsCache: config.grokModelsCache },
     proxy,
     relayIdleMs: config.relayIdleMs,
     onIdleExit: () => proxy.stop().finally(() => process.exit(0)),
@@ -90,7 +92,6 @@ function gatewayProcesses(config) {
       await applyGatewayState({ routerPort: config.routerPort });
     },
     apply: () => applyGatewayState({ routerPort: config.routerPort }),
-    restartProxy: () => restartProxy({ routerPort: config.routerPort }),
   };
 }
 
@@ -100,7 +101,7 @@ function reconcileInputs(config, command) {
     stateFile: config.stateFile,
     auth: createProviderAuth({ proxyCommand: proxyCommandFor(config), keysDir: config.keysDir }),
     proxyUrl: `http://127.0.0.1:${config.proxyPort}`,
-    opencodeModelsUrl: config.opencodeModelsUrl,
+    opencodeCatalog: createOpenCodeCatalog(config),
     claudeDir: config.claudeDir,
     routerUrl: `http://127.0.0.1:${config.routerPort}`,
     pinsFile: config.pinsFile,
@@ -126,10 +127,10 @@ const PANE_COMMANDS = {
   select: { args: ['<provider>', '<native model id>'], run: ({ inputs }, provider, nativeModel) => setModelSelected({ ...inputs(), provider, nativeModel, selected: true }) },
   deselect: { args: ['<provider>', '<native model id>'], run: ({ inputs }, provider, nativeModel) => setModelSelected({ ...inputs(), provider, nativeModel, selected: false }) },
   login: { args: ['<provider>'], streams: true, run: ({ config }, provider) => paneLogin(config, provider) },
-  logout: { args: ['<provider>'], run: ({ inputs, gateway }, provider) => logoutProvider({ ...inputs(), gateway, provider }) },
+  logout: { args: ['<provider>'], run: ({ inputs }, provider) => logoutProvider({ ...inputs(), provider }) },
   enable: { args: ['<provider>'], run: ({ inputs }, provider) => setProviderEnabled({ ...inputs(), provider, enabled: true }) },
   disable: { args: ['<provider>'], run: ({ inputs }, provider) => setProviderEnabled({ ...inputs(), provider, enabled: false }) },
-  key: { args: ['<provider>'], stdin: 'the key', run: async ({ inputs, gateway }, provider) => saveProviderKey({ ...inputs(), gateway, provider, key: await readStdin() }) },
+  key: { args: ['<provider>'], stdin: 'the key', run: async ({ inputs }, provider) => saveProviderKey({ ...inputs(), provider, key: await readStdin() }) },
   'turn-off': { args: [], run: ({ inputs, gateway }) => turnOff({ ...inputs(), gateway }) },
   'turn-on': { args: [], run: ({ inputs, gateway }) => turnOn({ ...inputs(), gateway }) },
 };

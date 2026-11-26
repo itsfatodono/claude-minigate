@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const { writeFileAtomic } = require('./atomic-file.js');
 const { isJsonObject } = require('./json-object.js');
+const { bareNativeModel } = require('./model-id.js');
 
 class StateUnreadableError extends Error {}
 
@@ -32,7 +33,18 @@ function parseState(file, text) {
     throw new StateUnreadableError(`${file} is not valid JSON`);
   }
   if (!isJsonObject(parsed)) throw new StateUnreadableError(`${file} does not hold a JSON object`);
+  if (isJsonObject(parsed.providers)) {
+    for (const [provider, entry] of Object.entries(parsed.providers)) {
+      if (isJsonObject(entry)) withBareNativeModels(provider, entry);
+    }
+  }
   return parsed;
+}
+
+function withBareNativeModels(provider, entry) {
+  for (const list of ['selected', 'seen']) {
+    if (Array.isArray(entry[list])) entry[list] = [...new Set(entry[list].map((id) => bareNativeModel(provider, id)))];
+  }
 }
 
 const updates = new Map();

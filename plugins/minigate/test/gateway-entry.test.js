@@ -53,24 +53,29 @@ test('`minigate serve` runs the Router on the port and Anthropic upstream given 
   ]);
 });
 
-test('`minigate reconcile` brings CLAUDE_CONFIG_DIR in line with State, the running proxy\'s Catalog and the logins', async (t) => {
+test('`minigate reconcile` brings CLAUDE_CONFIG_DIR in line with State, the Catalog and the logins', async (t) => {
   const { execFile } = require('node:child_process');
   const proxy = await startFakeUpstream((_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ object: 'list', data: [{ id: 'opencode-go/glm-5', display_name: 'opencode-go/glm-5 (opencode)' }], has_more: false }));
   });
   t.after(proxy.close);
+  const opencode = await startFakeUpstream((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ object: 'list', data: [{ id: 'glm-5', capabilities: { tools: { supported: true } }, modalities: { input: ['text'] } }] }));
+  });
+  t.after(opencode.close);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minigate-entry-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const configDir = path.join(home, 'minigate');
   const claudeDir = path.join(home, 'claude');
   fs.mkdirSync(path.join(configDir, 'keys'), { recursive: true });
   fs.writeFileSync(path.join(configDir, 'keys', 'opencode'), 'oc_sk_test');
-  fs.writeFileSync(path.join(configDir, 'state.json'), JSON.stringify({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } }));
+  fs.writeFileSync(path.join(configDir, 'state.json'), JSON.stringify({ providers: { opencode: { enabled: true, selected: ['glm-5'] } } }));
 
   const stdout = await new Promise((resolve, reject) => {
     execFile(process.execPath, [ENTRY, 'reconcile'], {
-      env: { ...process.env, MINIGATE_CONFIG_DIR: configDir, CLAUDE_CONFIG_DIR: claudeDir, MINIGATE_ROUTER_PORT: '27321', MINIGATE_PROXY_PORT: new URL(proxy.url).port },
+      env: { ...process.env, MINIGATE_CONFIG_DIR: configDir, CLAUDE_CONFIG_DIR: claudeDir, MINIGATE_ROUTER_PORT: '27321', MINIGATE_PROXY_PORT: new URL(proxy.url).port, MINIGATE_OPENCODE_BASE_URL: opencode.url },
     }, (error, out, err) => (error ? reject(new Error(`${error.message}\n${err}`)) : resolve(out)));
   });
 

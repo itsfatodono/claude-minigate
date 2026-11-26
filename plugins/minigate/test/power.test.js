@@ -31,7 +31,7 @@ async function wiredUser(h) {
   h.writeJson(h.settingsFile, { model: 'opus', env: { MY_VAR: 'x' } });
   h.writeJson(h.discoveryFile, { baseUrl: 'http://127.0.0.1:18764', fetchedAt: 1, models: [FOREIGN_CACHE_ENTRY] });
   h.writeAgent('notes.md', 'keep me\n');
-  h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol'] }, opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
+  h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol'] }, opencode: { enabled: true, selected: ['glm-5'] } } });
   await h.reconcile();
   assert.deepEqual(h.agentFiles(), ['codex-gpt-6.1-sol.md', 'notes.md', 'opencode-glm-5.md']);
 }
@@ -56,7 +56,7 @@ test('turning off keeps credentials and the selection', async (t) => {
 
   assert.equal(fs.readFileSync(path.join(h.home, '.config', 'minigate', 'keys', 'opencode'), 'utf8'), 'oc_sk_test');
   assert.deepEqual(h.authCalls().filter((call) => !call.endsWith('auth status')), []);
-  assert.deepEqual(h.readStateFile().providers, { codex: { enabled: true, selected: ['gpt-6.1-sol'] }, opencode: { enabled: true, selected: ['opencode-go/glm-5'] } });
+  assert.deepEqual(h.readStateFile().providers, { codex: { enabled: true, selected: ['gpt-6.1-sol'] }, opencode: { enabled: true, selected: ['glm-5'] } });
 });
 
 test('while turned off, reconciling leaves Claude Code unwired and asks no Provider or proxy', async (t) => {

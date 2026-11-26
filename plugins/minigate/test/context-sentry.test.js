@@ -130,18 +130,54 @@ function catalog(models) {
 
 test('an OpenCode Go model takes its limit from the OpenCode Go catalog, fetched once', async (t) => {
   const h = await startHarness({
-    proxy: answeringUsage({ input_tokens: 60001 }),
+    opencode: answeringUsage({ input_tokens: 60001 }),
     opencodeModels: catalog([{ id: 'glm-5', limit: { context: 100000 } }, { id: 'kimi-k3', limit: { context: 300000 } }]),
   });
   t.after(h.close);
-  h.writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['glm-5'] } } });
   h.writeKey('opencode', 'oc-key');
 
   const statuses = [];
   for (let i = 0; i < 3; i += 1) statuses.push((await h.send({ headers: session('s1'), body: turn('claude-mg-opencode-glm-5') })).status);
 
   assert.deepEqual(statuses, [200, 413, 200]);
-  assert.equal(h.opencodeModels.requests.length, 1);
+  assert.equal(h.opencodeCatalogReads(), 1);
+});
+
+function unavailable(_req, res) {
+  res.writeHead(503, { 'content-type': 'application/json' });
+  res.end('{"type":"error","error":{"type":"unavailable","message":"down"}}');
+}
+
+test('with OpenCode Go\'s list unreadable, an OpenCode Go model takes its limit from the last good copy', async (t) => {
+  const h = await startHarness({ opencode: answeringUsage({ input_tokens: 60001 }), opencodeModels: unavailable });
+  t.after(h.close);
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['glm-5'] } } });
+  h.writeKey('opencode', 'oc-key');
+  h.writeOpenCodeCatalogCopy([{ id: 'glm-5', limit: { context: 100000 } }], { ageMs: 2 * 60 * 60 * 1000 });
+
+  const statuses = [];
+  for (let i = 0; i < 3; i += 1) statuses.push((await h.send({ headers: session('s1'), body: turn('claude-mg-opencode-glm-5') })).status);
+
+  assert.deepEqual(statuses, [200, 413, 200]);
+  assert.equal(h.opencodeCatalogReads(), 1);
+});
+
+test('a copy of OpenCode Go\'s list read within the hour is the one source of the limit; OpenCode Go is not asked', async (t) => {
+  const h = await startHarness({
+    opencode: answeringUsage({ input_tokens: 60001 }),
+    opencodeModels: catalog([{ id: 'glm-5', limit: { context: 1000000 } }]),
+  });
+  t.after(h.close);
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['glm-5'] } } });
+  h.writeKey('opencode', 'oc-key');
+  h.writeOpenCodeCatalogCopy([{ id: 'glm-5', limit: { context: 100000 } }], { ageMs: 59 * 60 * 1000 });
+
+  const statuses = [];
+  for (let i = 0; i < 2; i += 1) statuses.push((await h.send({ headers: session('s1'), body: turn('claude-mg-opencode-glm-5') })).status);
+
+  assert.deepEqual(statuses, [200, 413]);
+  assert.equal(h.opencodeCatalogReads(), 0);
 });
 
 test('a model whose Provider reports no limit is never refused by the sentry', async (t) => {
@@ -166,23 +202,24 @@ function failing(status, type, message) {
   };
 }
 
-// Each as the pinned proxy (0.1.49) reports its Provider's overflow.
+// Each as the pinned proxy (0.1.49) reports its Provider's overflow, OpenCode Go's as OpenCode Go sends it.
 const GENUINE_OVERFLOWS = [
   { provider: 'codex', native: 'gpt-6.1-sol', status: 413, type: 'request_too_large', message: 'Your input exceeds the context window of this model.' },
   { provider: 'kimi', native: 'kimi-k3', status: 502, type: 'api_error', message: 'Invalid request: Your request exceeded model token limit: 262144' },
   { provider: 'grok', native: 'grok-4.5', status: 502, type: 'api_error', message: "This model's maximum prompt length is 100000 but the request contains 100100 tokens." },
   { provider: 'cursor', native: 'composer-3', status: 502, type: 'api_error', message: 'context length exceeded' },
-  { provider: 'opencode', native: 'opencode-go/glm-5', status: 400, type: 'invalid_request_error', message: "This model's maximum context length is 202752 tokens." },
+  { provider: 'opencode', native: 'glm-5', status: 400, type: 'invalid_request_error', message: "This model's maximum context length is 202752 tokens." },
 ];
 
 for (const overflow of GENUINE_OVERFLOWS) {
   test(`a genuine ${overflow.provider} overflow reaches Claude Code as "Prompt is too long"`, async (t) => {
-    const h = await startHarness({ proxy: failing(overflow.status, overflow.type, overflow.message) });
+    const answer = failing(overflow.status, overflow.type, overflow.message);
+    const h = await startHarness({ proxy: answer, opencode: answer });
     t.after(h.close);
     h.writeState({ providers: { [overflow.provider]: { enabled: true, selected: [overflow.native] } } });
     h.setAuth({ [overflow.provider]: 0 });
     h.writeKey('opencode', 'oc-key');
-    const model = `claude-mg-${overflow.provider}-${overflow.native.replace('opencode-go/', '')}`;
+    const model = `claude-mg-${overflow.provider}-${overflow.native}`;
 
     const res = await h.send({ headers: session('s1'), body: turn(model) });
 
@@ -210,16 +247,17 @@ test('a provider error that is not an overflow reaches Claude Code unchanged', a
   const cases = [
     { provider: 'kimi', native: 'kimi-k3', status: 502, type: 'api_error', message: 'upstream overloaded' },
     { provider: 'codex', native: 'gpt-6.1-sol', status: 400, type: 'invalid_request_error', message: 'Invalid output_config.effort: extreme' },
-    { provider: 'opencode', native: 'opencode-go/glm-5', status: 429, type: 'rate_limit_error', message: 'token limit per minute reached' },
+    { provider: 'opencode', native: 'glm-5', status: 429, type: 'rate_limit_error', message: 'token limit per minute reached' },
   ];
   for (const failure of cases) {
     const payload = JSON.stringify({ type: 'error', error: { type: failure.type, message: failure.message } });
-    const h = await startHarness({ proxy: (_req, res) => { res.writeHead(failure.status, { 'content-type': 'application/json', 'retry-after': '5' }); res.end(payload); } });
+    const answer = (_req, res) => { res.writeHead(failure.status, { 'content-type': 'application/json', 'retry-after': '5' }); res.end(payload); };
+    const h = await startHarness({ proxy: answer, opencode: answer });
     h.writeState({ providers: { [failure.provider]: { enabled: true, selected: [failure.native] } } });
     h.setAuth({ [failure.provider]: 0 });
     h.writeKey('opencode', 'oc-key');
 
-    const res = await h.send({ headers: session('s1'), body: turn(`claude-mg-${failure.provider}-${failure.native.replace('opencode-go/', '')}`) });
+    const res = await h.send({ headers: session('s1'), body: turn(`claude-mg-${failure.provider}-${failure.native}`) });
     await h.close();
 
     assert.equal(res.status, failure.status);

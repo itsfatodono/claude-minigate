@@ -15,8 +15,8 @@ const PANE = {
   },
 } as const
 
-function model(nativeModel: string, name: string, selected = false) {
-  return { nativeModel, id: `claude-mg-opencode-${name}[1m]`, name, selected, isNew: false }
+function model(nativeModel: string, selected = false) {
+  return { nativeModel, id: `claude-mg-opencode-${nativeModel}[1m]`, selected, isNew: false }
 }
 
 const VIEW: PaneView = {
@@ -27,9 +27,9 @@ const VIEW: PaneView = {
     enabled: true,
     login: { status: 'present' },
     models: [
-      model('opencode-go/glm-5', 'glm-5', true),
-      model('opencode-go/deepseek-v4.1-flash', 'deepseek-v4.1-flash'),
-      model('opencode-go/gpt-6-luna', 'gpt-6-luna'),
+      model('glm-5', true),
+      model('deepseek-v4.1-flash'),
+      model('gpt-6-luna'),
     ],
   }],
 }
@@ -53,7 +53,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.input({ key: 'search', text: 'DEEP', kind: 'change' })
 
     // The selected model stays in view whatever the search says.
-    expect(await modelRows(ui)).toEqual(['m:opencode:opencode-go/glm-5', 'm:opencode:opencode-go/deepseek-v4.1-flash'])
+    expect(await modelRows(ui)).toEqual(['m:opencode:glm-5', 'm:opencode:deepseek-v4.1-flash'])
 
     await ui.input({ key: 'search', text: '', kind: 'change' })
     expect(await modelRows(ui)).toHaveLength(3)
@@ -66,8 +66,30 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     await ui.input({ key: 'search', text: 'nothing-like-this', kind: 'change' })
 
-    expect(await modelRows(ui)).toEqual(['m:opencode:opencode-go/glm-5'])
+    expect(await modelRows(ui)).toEqual(['m:opencode:glm-5'])
     expect(await ui.find({ type: 'Text', text: /no other model matches/ })).toBeDefined()
     await ui.unmount()
   })
 }
+
+function seedOpenCode(on: any, extra: object) {
+  const view = { ...VIEW, providers: [{ ...VIEW.providers[0], ...extra }] }
+  on('state.get', ($: any, e: any, next: any) => e.key === 'view' ? { value: { value: view, version: 1 } } : next(e))
+}
+
+test('a Provider whose models are an earlier copy of its list says how old the copy is', async ($, on) => {
+  seedOpenCode(on, { catalogCopy: { readAt: Date.now() - 3 * 60 * 60 * 1000, reason: "cannot read OpenCode Go's model list at x: ECONNREFUSED" } })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await ui.find({ type: 'Text', text: /ECONNREFUSED.*the list read 3 h ago/ })).toBeDefined()
+  expect(await modelRows(ui)).toHaveLength(3)
+  await ui.unmount()
+})
+
+test('a Provider whose list cannot be read at all shows why under its name', async ($, on) => {
+  seedOpenCode(on, { models: [], catalogError: "cannot read OpenCode Go's model list at x: ECONNREFUSED, and minigate has no earlier copy of it" })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await ui.find({ type: 'Text', text: /no earlier copy/ })).toBeDefined()
+  await ui.unmount()
+})

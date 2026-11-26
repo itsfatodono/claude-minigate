@@ -16,8 +16,8 @@ process.env.MINIGATE_PROXY_PORT = '0';
 process.env.MINIGATE_ANTHROPIC_UPSTREAM = 'http://127.0.0.1:9';
 // A gateway started by a test must never download the real proxy from GitHub.
 process.env.MINIGATE_PROXY_RELEASE_URL = 'http://127.0.0.1:9';
-// Nor fetch the real OpenCode Go model catalog.
-process.env.MINIGATE_OPENCODE_MODELS_URL = 'http://127.0.0.1:9';
+// Nor reach the real OpenCode Go.
+process.env.MINIGATE_OPENCODE_BASE_URL = 'http://127.0.0.1:9';
 // Nor start the developer's installed Claude Code.
 process.env.MINIGATE_CLAUDE_BIN = path.join(home, 'no-claude-under-test');
 process.on('exit', () => {

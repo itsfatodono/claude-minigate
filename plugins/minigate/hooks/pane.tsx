@@ -2,7 +2,7 @@
 // writes State and runs the Reconciler (lib/pane-commands.js, lib/power.js).
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
-import type { PaneLoginFlow, PaneModel, PanePending, PaneProvider, PaneProviderAction, PaneReconciled, PaneView, ProxyRestart } from '../types/index'
+import type { PaneLoginFlow, PaneModel, PanePending, PaneProvider, PaneProviderAction, PaneReconciled, PaneView } from '../types/index'
 
 const PANE = 'minigate'
 const REFRESH_KEY = 'refresh'
@@ -82,7 +82,7 @@ async function withPending($: any, change: PanePending, task: () => Promise<void
 }
 
 async function refresh($: any) {
-  await update($, busyAtom, () => 'reading the model list…')
+  await update($, busyAtom, () => 'reading the Catalog…')
   try {
     const view = await enqueue(() => minigate($, ['view']))
     await update($, viewAtom, () => view)
@@ -109,9 +109,8 @@ async function toggle($: any, provider: string, nativeModel: string, isSelected:
   })
 }
 
-function problemsOf(result: PaneReconciled & { proxy?: ProxyRestart }): string[] {
+function problemsOf(result: PaneReconciled): string[] {
   return [
-    result.proxy?.outcome === 'failed' ? `the proxy was not restarted: ${result.proxy.error}` : '',
     result.reconcileError ? `saved, but not applied yet: ${result.reconcileError}` : '',
     ...(result.agentsNotWritten ?? []).map((why) => `no agent written for ${why}`),
   ].filter(Boolean)
@@ -289,7 +288,7 @@ function refreshButton($: any, Button: any) {
 function visibleModels(provider: PaneProvider, search: string): PaneModel[] {
   const query = search.trim().toLowerCase()
   if (!query) return provider.models
-  return provider.models.filter((m) => m.selected || m.name.toLowerCase().includes(query) || m.nativeModel.toLowerCase().includes(query))
+  return provider.models.filter((m) => m.selected || m.nativeModel.toLowerCase().includes(query))
 }
 
 function modelKey(provider: string, nativeModel: string) {
@@ -307,6 +306,19 @@ function loginText(provider: PaneProvider): string {
     : provider.login.status === 'absent' ? 'not logged in'
     : `login unknown: ${provider.login.detail ?? 'error'}`
   return `${provider.provider} · ${login}${provider.enabled ? '' : ' · disabled'}`
+}
+
+function catalogNote(provider: PaneProvider): string | null {
+  if (provider.catalogError) return provider.catalogError
+  if (!provider.catalogCopy) return null
+  return `${provider.catalogCopy.reason}; showing the list read ${age(Date.now() - provider.catalogCopy.readAt)} ago`
+}
+
+function age(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60000))
+  if (minutes < 60) return `${minutes} min`
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h`
+  return `${Math.floor(minutes / (24 * 60))} days`
 }
 
 function fit(text: string, columns: number): string {
@@ -357,7 +369,7 @@ export const register: Register = (on) => {
         <Text weight="bold">{`minigate${busy ? ` · ${busy}` : ''}`}</Text>
         {isRestartRequired ? <Text color="warning">{`⚠ ${RESTART_TEXT}`}</Text> : null}
         {error ? <Text color="error">{error}</Text> : null}
-        {view?.catalogError ? <Text color="error">{view.catalogError}</Text> : null}
+        {view?.proxyCatalogError ? <Text color="error">{view.proxyCatalogError}</Text> : null}
         {refreshButton($, Button)}
         {turnOffButton($, Button)}
         {/* Enter does nothing here: a stray one must not change anything. */}
@@ -367,12 +379,14 @@ export const register: Register = (on) => {
         {(view?.providers ?? []).flatMap((provider) => {
           const models = visibleModels(provider, search)
           const hidden = provider.models.length - models.length
+          const note = catalogNote(provider)
           return [
           <Text weight="bold">{fit(loginText(provider), columns)}</Text>,
+          note ? <Text color={provider.catalogError ? 'error' : 'warning'}>{note}</Text> : null,
           providerControls($, e, provider, pending, flow),
           ...models.map((m) => {
             const changing = isPending(pending, { kind: 'model', provider: provider.provider, nativeModel: m.nativeModel })
-            const label = fit(`${m.selected ? '[x]' : '[ ]'} ${m.name}${m.isNew ? ' · new' : ''}${changing ? ' …' : ''}`, columns - 4)
+            const label = fit(`${m.selected ? '[x]' : '[ ]'} ${m.nativeModel}${m.isNew ? ' · new' : ''}${changing ? ' …' : ''}`, columns - 4)
             return (
               <Button key={modelKey(provider.provider, m.nativeModel)} label={label}
                 onPress={() => { void toggle($, provider.provider, m.nativeModel, m.selected) }}>

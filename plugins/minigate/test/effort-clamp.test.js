@@ -7,7 +7,7 @@ const { startHarness } = require('./support/router.js');
 
 const body = (model, extra = {}) => JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'hi' }], ...extra });
 
-const GLM = { providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5.2'] } } };
+const GLM = { providers: { opencode: { enabled: true, selected: ['glm-5.2'] } } };
 
 function catalog(models) {
   return (_req, res) => {
@@ -30,8 +30,8 @@ async function codexHarness(t, options) {
 
 const sentEffort = (request) => JSON.parse(request.body.toString('utf8')).output_config?.effort;
 
-// The proxy's own answer to an effort it will not pass on: a plain JSON 400,
-// even for a streamed request, before any upstream call.
+// An upstream's answer to an effort it will not take: a plain JSON 400,
+// even for a streamed request.
 function rejecting(isRejected, message) {
   return (req, res) => {
     const effort = sentEffort(req);
@@ -61,8 +61,8 @@ test('with a table from the provider, an unsupported effort goes out at the next
   const res = await h.send({ body: body('claude-mg-opencode-glm-5.2', { output_config: { effort: 'low' } }) });
 
   assert.equal(res.status, 200);
-  assert.equal(h.proxy.requests.length, 1);
-  assert.equal(h.proxy.requests[0].body.toString('utf8'), body('opencode-go/glm-5.2', { output_config: { effort: 'high' } }));
+  assert.equal(h.opencodeMessages().length, 1);
+  assert.equal(h.opencodeMessages()[0].body.toString('utf8'), body('glm-5.2', { output_config: { effort: 'high' } }));
   const [entry] = h.routeLog();
   assert.equal(entry.requestedEffort, 'low');
   assert.equal(entry.effort, 'high');
@@ -73,24 +73,35 @@ test('with a table, an effort above every supported level goes out at the highes
 
   await h.send({ body: body('claude-mg-opencode-glm-5.2', { output_config: { effort: 'max' } }) });
 
-  assert.equal(h.proxy.requests[0].body.toString('utf8'), body('opencode-go/glm-5.2', { output_config: { effort: 'high' } }));
+  assert.equal(h.opencodeMessages()[0].body.toString('utf8'), body('glm-5.2', { output_config: { effort: 'high' } }));
 });
 
 test('a supported effort is kept, and a model whose table lists no level gets no effort at all', async (t) => {
   const h = await openCodeHarness(t, { opencodeModels: catalog([glmEntry(['low', 'high']), { id: 'kimi-k3', capabilities: { reasoning: { supported: false } } }]) });
-  h.writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5.2', 'opencode-go/kimi-k3'] } } });
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['glm-5.2', 'kimi-k3'] } } });
 
   await h.send({ body: body('claude-mg-opencode-glm-5.2', { output_config: { effort: 'low' } }) });
   await h.send({ body: body('claude-mg-opencode-kimi-k3', { output_config: { effort: 'low', format: { type: 'text' } } }) });
   await h.send({ body: body('claude-mg-opencode-kimi-k3', { output_config: { effort: 'low' } }) });
 
-  assert.deepEqual(h.proxy.requests.map((r) => r.body.toString('utf8')), [
-    body('opencode-go/glm-5.2', { output_config: { effort: 'low' } }),
-    body('opencode-go/kimi-k3', { output_config: { format: { type: 'text' } } }),
-    body('opencode-go/kimi-k3'),
+  assert.deepEqual(h.opencodeMessages().map((r) => r.body.toString('utf8')), [
+    body('glm-5.2', { output_config: { effort: 'low' } }),
+    body('kimi-k3', { output_config: { format: { type: 'text' } } }),
+    body('kimi-k3'),
   ]);
-  assert.equal(h.opencodeModels.requests.length, 1);
+  assert.equal(h.opencodeCatalogReads(), 1);
   assert.equal(h.routeLog()[2].effort, undefined);
+});
+
+test('with OpenCode Go\'s list unreadable, the levels come from the last good copy', async (t) => {
+  const unavailable = (_req, res) => { res.writeHead(503); res.end(); };
+  const h = await openCodeHarness(t, { opencodeModels: unavailable });
+  h.writeOpenCodeCatalogCopy([glmEntry(['high', 'xhigh', 'max'])], { ageMs: 2 * 60 * 60 * 1000 });
+
+  await h.send({ body: body('claude-mg-opencode-glm-5.2', { output_config: { effort: 'low' } }) });
+
+  assert.equal(h.opencodeMessages()[0].body.toString('utf8'), body('glm-5.2', { output_config: { effort: 'high' } }));
+  assert.equal(h.opencodeCatalogReads(), 1);
 });
 
 test('a request that names no effort gets none added', async (t) => {
@@ -98,7 +109,7 @@ test('a request that names no effort gets none added', async (t) => {
 
   await h.send({ body: body('claude-mg-opencode-glm-5.2') });
 
-  assert.equal(h.proxy.requests[0].body.toString('utf8'), body('opencode-go/glm-5.2'));
+  assert.equal(h.opencodeMessages()[0].body.toString('utf8'), body('glm-5.2'));
   assert.equal(h.routeLog()[0].effort, undefined);
 });
 
@@ -146,6 +157,19 @@ test('levels learned before the gateway started are clamped on the first request
   assert.deepEqual(h.proxy.requests.map(sentEffort), ['high']);
 });
 
+test('levels learned for an OpenCode Go model under its opencode-go/ name apply to it, and are kept under its bare name', async (t) => {
+  const h = await openCodeHarness(t, {
+    opencodeModels: catalog([]),
+    opencode: rejecting((e) => ['max', 'xhigh', 'high'].includes(e), (e) => `Invalid output_config.effort: ${e}`),
+    learned: { unsupportedEfforts: { opencode: { 'opencode-go/glm-5.2': ['max', 'xhigh'], 'glm-5.2': ['max'] } } },
+  });
+
+  await h.send({ body: body('claude-mg-opencode-glm-5.2', { output_config: { effort: 'max' } }) });
+
+  assert.deepEqual(h.opencodeMessages().map(sentEffort), ['high', 'medium']);
+  assert.deepEqual(h.readLearned(), { unsupportedEfforts: { opencode: { 'glm-5.2': ['max', 'xhigh', 'high'] } } });
+});
+
 test('a learned.json that cannot be read counts as nothing learned and is replaced by what is learned next', async (t) => {
   const h = await codexHarness(t, { proxy: rejecting((e) => e === 'max', (e) => `Invalid output_config.effort: ${e}`), learned: '{not json' });
 
@@ -158,17 +182,17 @@ test('a learned.json that cannot be read counts as nothing learned and is replac
 
 test('an error that names the supported levels leads straight to the clamped level with one resend', async (t) => {
   const glmMessage = (e) => `OpenCode Go model glm-5.2 does not support reasoning effort ${e}; use high, xhigh, or max`;
-  const h = await openCodeHarness(t, { proxy: rejecting((e) => !['high', 'xhigh', 'max'].includes(e), glmMessage) });
+  const h = await openCodeHarness(t, { opencode: rejecting((e) => !['high', 'xhigh', 'max'].includes(e), glmMessage) });
 
   const res = await h.send({ body: body('claude-mg-opencode-glm-5.2', { output_config: { effort: 'low' } }) });
 
   assert.equal(res.status, 200);
-  assert.deepEqual(h.proxy.requests.map(sentEffort), ['low', 'high']);
-  assert.deepEqual(new Set(h.readLearned().unsupportedEfforts.opencode['opencode-go/glm-5.2']), new Set(['none', 'minimal', 'low', 'medium']));
+  assert.deepEqual(h.opencodeMessages().map(sentEffort), ['low', 'high']);
+  assert.deepEqual(new Set(h.readLearned().unsupportedEfforts.opencode['glm-5.2']), new Set(['none', 'minimal', 'low', 'medium']));
 
   await h.send({ body: body('claude-mg-opencode-glm-5.2', { output_config: { effort: 'medium' } }) });
 
-  assert.deepEqual(h.proxy.requests.slice(2).map(sentEffort), ['high']);
+  assert.deepEqual(h.opencodeMessages().slice(2).map(sentEffort), ['high']);
 });
 
 test('without a table, a rejected effort moves up before it moves down, as the clamp does', async (t) => {

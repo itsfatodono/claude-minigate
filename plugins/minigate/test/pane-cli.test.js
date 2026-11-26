@@ -15,10 +15,10 @@ const ENTRY = path.join(__dirname, '..', 'bin', 'minigate.js');
 const FAKE_PROXY_CLI = path.join(__dirname, 'support', 'fake-proxy-cli.js');
 
 // `oauth`: exit codes of the fake proxy's `auth status`, 0 is logged in.
-async function setup(t, { gatewayAnswer = 200, gatewayOff = false, oauth } = {}) {
+async function setup(t, { gatewayOff = false, oauth } = {}) {
   const gateway = await startFakeUpstream((_req, res) => {
-    res.writeHead(gatewayAnswer, { 'content-type': 'application/json' });
-    res.end(gatewayAnswer === 200 ? JSON.stringify({ ok: true, turnedOff: gatewayOff }) : '{"type":"error","error":{"type":"api_error","message":"minigate: could not restart the proxy: boom"}}');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, turnedOff: gatewayOff }));
   });
   t.after(gateway.close);
   const proxy = await startFakeUpstream((_req, res) => {
@@ -26,6 +26,11 @@ async function setup(t, { gatewayAnswer = 200, gatewayOff = false, oauth } = {})
     res.end(JSON.stringify({ object: 'list', data: [{ id: 'opencode-go/glm-5', display_name: 'opencode-go/glm-5 (opencode)' }, { id: 'gpt-6.1-sol', display_name: 'gpt-6.1-sol (codex)' }], has_more: false }));
   });
   t.after(proxy.close);
+  const opencode = await startFakeUpstream((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ object: 'list', data: [{ id: 'glm-5', capabilities: { tools: { supported: true } }, modalities: { input: ['text'] } }] }));
+  });
+  t.after(opencode.close);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minigate-pane-cli-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const configDir = path.join(home, 'minigate');
@@ -41,7 +46,7 @@ async function setup(t, { gatewayAnswer = 200, gatewayOff = false, oauth } = {})
     fs.writeFileSync(binary, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_PROXY_CLI)} ${JSON.stringify(authFile)} "$@"\n`, { mode: 0o755 });
   }
   const authCalls = () => fs.readFileSync(`${authFile}.calls`, 'utf8').split('\n').filter(Boolean);
-  const env = { ...process.env, MINIGATE_CONFIG_DIR: configDir, CLAUDE_CONFIG_DIR: claudeDir, MINIGATE_ROUTER_PORT: new URL(gateway.url).port, MINIGATE_PROXY_PORT: new URL(proxy.url).port };
+  const env = { ...process.env, MINIGATE_CONFIG_DIR: configDir, CLAUDE_CONFIG_DIR: claudeDir, MINIGATE_ROUTER_PORT: new URL(gateway.url).port, MINIGATE_PROXY_PORT: new URL(proxy.url).port, MINIGATE_OPENCODE_BASE_URL: opencode.url };
   const runWith = ({ stdin }, ...args) => new Promise((resolve) => {
     const child = execFile(process.execPath, [ENTRY, 'pane', ...args], { env }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
     child.stdin.end(stdin ?? '');
@@ -56,8 +61,9 @@ async function setup(t, { gatewayAnswer = 200, gatewayOff = false, oauth } = {})
   return { run, runWith, start, claudeDir, configDir, keyFile, gateway, readState, writeState, agents, authCalls, authFile };
 }
 
-function restartsAsked(gateway) {
-  return gateway.requests.filter((r) => r.method === 'POST' && r.url === '/_minigate/proxy/restart').length;
+// The pane reaches the proxy only through the gateway, so no call to it means the proxy kept running.
+function gatewayCalls(gateway) {
+  return gateway.requests.map((r) => `${r.method} ${r.url}`);
 }
 
 test('`minigate pane view` prints the pane view as JSON', async (t) => {
@@ -69,7 +75,7 @@ test('`minigate pane view` prints the pane view as JSON', async (t) => {
   const view = JSON.parse(stdout);
   assert.deepEqual(view.providers.find((p) => p.provider === 'opencode'), {
     provider: 'opencode', auth: 'key', enabled: true, login: { status: 'present' },
-    models: [{ nativeModel: 'opencode-go/glm-5', id: 'claude-mg-opencode-glm-5[1m]', name: 'glm-5', selected: false, isNew: true }],
+    models: [{ nativeModel: 'glm-5', id: 'claude-mg-opencode-glm-5[1m]', selected: false, isNew: true }],
   });
   // No proxy binary can be installed here, so the OAuth Providers cannot answer.
   assert.equal(view.providers.find((p) => p.provider === 'codex').login.status, 'error');
@@ -79,13 +85,13 @@ test('`minigate pane select` and `deselect` print the Provider\'s Selected model
   const { run, claudeDir } = await setup(t);
   const agentsDir = path.join(claudeDir, 'agents', 'minigate');
 
-  const selected = await run('select', 'opencode', 'opencode-go/glm-5');
+  const selected = await run('select', 'opencode', 'glm-5');
 
   assert.equal(selected.code, 0, selected.stderr);
-  assert.deepEqual(JSON.parse(selected.stdout), { selected: ['opencode-go/glm-5'] });
+  assert.deepEqual(JSON.parse(selected.stdout), { selected: ['glm-5'] });
   assert.deepEqual(fs.readdirSync(agentsDir), ['opencode-glm-5.md']);
 
-  const deselected = await run('deselect', 'opencode', 'opencode-go/glm-5');
+  const deselected = await run('deselect', 'opencode', 'glm-5');
 
   assert.deepEqual(JSON.parse(deselected.stdout), { selected: [] });
   assert.deepEqual(fs.readdirSync(agentsDir), []);
@@ -101,7 +107,7 @@ test('a pane command it cannot carry out exits 1 with the reason on stderr', asy
   assert.match(stderr, /codex opus can have no Minigate model id/);
 });
 
-test('`minigate pane key` takes the key on stdin, keeps it in a file only its owner reads, enables the Provider and restarts the proxy', async (t) => {
+test('`minigate pane key` takes the key on stdin, keeps it in a file only its owner reads and enables the Provider, without restarting the proxy', async (t) => {
   const { runWith, keyFile, gateway, readState, writeState } = await setup(t);
   fs.rmSync(path.dirname(keyFile), { recursive: true });
   writeState({ providers: {} });
@@ -109,7 +115,7 @@ test('`minigate pane key` takes the key on stdin, keeps it in a file only its ow
   const { code, stdout, stderr } = await runWith({ stdin: '  oc_sk_SENTINEL_42\n' }, 'key', 'opencode');
 
   assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout), { login: { status: 'present' }, enabled: true, proxy: { outcome: 'restarted' } });
+  assert.deepEqual(JSON.parse(stdout), { login: { status: 'present' }, enabled: true });
   assert.doesNotMatch(stdout + stderr, /SENTINEL/);
   assert.equal(fs.readFileSync(keyFile, 'utf8'), 'oc_sk_SENTINEL_42');
   if (process.platform !== 'win32') {
@@ -117,13 +123,13 @@ test('`minigate pane key` takes the key on stdin, keeps it in a file only its ow
     assert.equal(fs.statSync(path.dirname(keyFile)).mode & 0o777, 0o700);
   }
   assert.equal(readState().providers.opencode.enabled, true);
-  assert.equal(restartsAsked(gateway), 1);
+  assert.deepEqual(gatewayCalls(gateway), []);
 });
 
 test('a new key replaces the old one and brings back the Provider\'s Selected models', async (t) => {
   const { runWith, keyFile, claudeDir, writeState } = await setup(t);
   fs.rmSync(keyFile);
-  writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
+  writeState({ providers: { opencode: { enabled: true, selected: ['glm-5'] } } });
 
   await runWith({ stdin: 'oc_sk_first' }, 'key', 'opencode');
   const { code, stderr } = await runWith({ stdin: 'oc_sk_second' }, 'key', 'opencode');
@@ -146,42 +152,31 @@ test('an empty key, or a key for an OAuth Provider, is refused and nothing is wr
   assert.match(oauth.stderr, /codex logs in without a key/);
   assert.doesNotMatch(oauth.stderr, /SENTINEL/);
   assert.deepEqual(fs.readdirSync(path.join(configDir, 'keys')), []);
-  assert.equal(restartsAsked(gateway), 0);
-});
-
-test('a saved key is kept when the gateway cannot restart the proxy, and the pane is told why', async (t) => {
-  const { runWith, keyFile } = await setup(t, { gatewayAnswer: 502 });
-
-  const { code, stdout } = await runWith({ stdin: 'oc_sk_new' }, 'key', 'opencode');
-
-  assert.equal(code, 0);
-  assert.equal(JSON.parse(stdout).proxy.outcome, 'failed');
-  assert.match(JSON.parse(stdout).proxy.error, /could not restart the proxy: boom/);
-  assert.equal(fs.readFileSync(keyFile, 'utf8'), 'oc_sk_new');
+  assert.deepEqual(gatewayCalls(gateway), []);
 });
 
 const posixOnly = { skip: process.platform === 'win32' && 'the fake proxy binary is a shell script' };
-const BOTH_SELECTED = { providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] }, codex: { enabled: true, selected: ['gpt-6.1-sol'] } } };
+const BOTH_SELECTED = { providers: { opencode: { enabled: true, selected: ['glm-5'] }, codex: { enabled: true, selected: ['gpt-6.1-sol'] } } };
 
-test('Logout of OpenCode Go deletes the key and its models and agents, restarts the proxy, and leaves other Providers alone', posixOnly, async (t) => {
+test('Logout of OpenCode Go deletes the key and its models and agents, leaves other Providers alone and does not restart the proxy', posixOnly, async (t) => {
   const { run, keyFile, gateway, readState, writeState, agents } = await setup(t, { oauth: { codex: 0 } });
   writeState(BOTH_SELECTED);
-  await run('select', 'opencode', 'opencode-go/glm-5');
+  await run('select', 'opencode', 'glm-5');
   assert.deepEqual(agents(), ['codex-gpt-6.1-sol.md', 'opencode-glm-5.md']);
 
   const { code, stdout, stderr } = await run('logout', 'opencode');
 
   assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout), { login: { status: 'absent' }, proxy: { outcome: 'restarted' } });
+  assert.deepEqual(JSON.parse(stdout), { login: { status: 'absent' } });
   assert.equal(fs.existsSync(keyFile), false);
   assert.deepEqual(readState().providers.opencode.selected, []);
   assert.deepEqual(readState().providers.codex, { enabled: true, selected: ['gpt-6.1-sol'] });
   assert.deepEqual(agents(), ['codex-gpt-6.1-sol.md']);
-  assert.equal(restartsAsked(gateway), 1);
+  assert.deepEqual(gatewayCalls(gateway), []);
 });
 
-test('Logout of an OAuth Provider runs the proxy\'s `auth logout` and removes only that Provider\'s models and agents', posixOnly, async (t) => {
-  const { run, keyFile, writeState, agents, authCalls } = await setup(t, { oauth: { codex: 0 } });
+test('Logout of an OAuth Provider runs the proxy\'s `auth logout`, removes only that Provider\'s models and agents and does not restart the proxy', posixOnly, async (t) => {
+  const { run, keyFile, gateway, writeState, agents, authCalls } = await setup(t, { oauth: { codex: 0 } });
   writeState(BOTH_SELECTED);
   await run('select', 'codex', 'gpt-6.1-sol');
 
@@ -192,12 +187,14 @@ test('Logout of an OAuth Provider runs the proxy\'s `auth logout` and removes on
   assert.ok(authCalls().includes('codex auth logout'));
   assert.equal(fs.existsSync(keyFile), true);
   assert.deepEqual(agents(), ['opencode-glm-5.md']);
+  assert.deepEqual(JSON.parse(stdout), { login: { status: 'absent' } });
+  assert.deepEqual(gatewayCalls(gateway), []);
 });
 
 test('Disable keeps the key and removes the models and agents; Enable brings them back without a new key', async (t) => {
   const { run, keyFile, writeState, agents, readState } = await setup(t);
-  writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
-  await run('select', 'opencode', 'opencode-go/glm-5');
+  writeState({ providers: { opencode: { enabled: true, selected: ['glm-5'] } } });
+  await run('select', 'opencode', 'glm-5');
 
   const disabled = await run('disable', 'opencode');
 
@@ -214,15 +211,16 @@ test('Disable keeps the key and removes the models and agents; Enable brings the
 });
 
 test('a key saved while minigate is turned off is kept for turning on, and nothing is wired or started', async (t) => {
-  const { runWith, keyFile, claudeDir, readState, writeState } = await setup(t, { gatewayOff: true });
+  const { runWith, keyFile, claudeDir, gateway, readState, writeState } = await setup(t, { gatewayOff: true });
   fs.rmSync(keyFile);
-  writeState({ turnedOff: true, providers: { opencode: { selected: ['opencode-go/glm-5'] } } });
+  writeState({ turnedOff: true, providers: { opencode: { selected: ['glm-5'] } } });
 
   const { code, stdout, stderr } = await runWith({ stdin: 'oc_sk_while_off' }, 'key', 'opencode');
 
   assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout).proxy, { outcome: 'turned-off' });
+  assert.equal(JSON.parse(stdout).login.status, 'present');
   assert.equal(fs.readFileSync(keyFile, 'utf8'), 'oc_sk_while_off');
+  assert.deepEqual(gatewayCalls(gateway), []);
   assert.equal(readState().turnedOff, true);
   assert.equal(fs.existsSync(path.join(claudeDir, 'agents', 'minigate', 'opencode-glm-5.md')), false);
   assert.equal(fs.existsSync(path.join(claudeDir, 'settings.json')) && /ANTHROPIC_BASE_URL/.test(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')), false);

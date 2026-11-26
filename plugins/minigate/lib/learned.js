@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const { writeFileAtomic } = require('./atomic-file.js');
 const { isJsonObject } = require('./json-object.js');
+const { bareNativeModel } = require('./model-id.js');
 
 function createLearned({ file }) {
   let loaded = null;
@@ -21,7 +22,7 @@ function createLearned({ file }) {
   function parse(text) {
     try {
       const parsed = JSON.parse(text);
-      if (isJsonObject(parsed)) return parsed;
+      if (isJsonObject(parsed)) return withBareNativeModels(parsed);
     } catch {}
     console.error(`minigate: ignoring ${file}: not a JSON object`);
     return {};
@@ -46,6 +47,21 @@ function createLearned({ file }) {
   }
 
   return { unsupportedEfforts, ruleOutEfforts };
+}
+
+function withBareNativeModels(learned) {
+  if (!isJsonObject(learned.unsupportedEfforts)) return learned;
+  for (const [provider, byModel] of Object.entries(learned.unsupportedEfforts)) {
+    if (!isJsonObject(byModel)) continue;
+    const merged = {};
+    for (const [stored, levels] of Object.entries(byModel)) {
+      if (!Array.isArray(levels)) continue;
+      const nativeModel = bareNativeModel(provider, stored);
+      merged[nativeModel] = [...new Set([...(merged[nativeModel] ?? []), ...levels])];
+    }
+    learned.unsupportedEfforts[provider] = merged;
+  }
+  return learned;
 }
 
 function effortsIn(learned, { provider, nativeModel }) {

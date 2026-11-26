@@ -4,7 +4,7 @@
 // ANTHROPIC_BASE_URL it runs with, and with an OAuth login never refreshes it itself.
 const fs = require('node:fs');
 const { writeFileAtomic } = require('./atomic-file.js');
-const { isMinigateModelId, modelName } = require('./model-id.js');
+const { isMinigateModelId } = require('./model-id.js');
 const { isJsonObject } = require('./json-object.js');
 
 // An unchanged file is not rewritten, so Claude Code's `fetchedAt` stays put.
@@ -20,7 +20,7 @@ function syncDiscoveryCache(file, { baseUrl, models }, now = Date.now) {
 }
 
 function entry(model) {
-  return { id: model.id, display_name: `${modelName(model)} (${model.provider})` };
+  return { id: model.id, display_name: `${model.nativeModel} (${model.provider})` };
 }
 
 // A cache that cannot be read is Claude Code's to rebuild; minigate starts it over.

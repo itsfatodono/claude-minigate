@@ -6,7 +6,7 @@ const path = require('node:path');
 const DEFAULT_ROUTER_PORT = 18764;
 const DEFAULT_PROXY_PORT = 18765;
 const DEFAULT_ANTHROPIC_UPSTREAM = 'https://api.anthropic.com';
-const DEFAULT_OPENCODE_MODELS_URL = 'https://opencode.ai/inference/go/v1/models';
+const DEFAULT_OPENCODE_BASE_URL = 'https://opencode.ai/inference/go';
 
 function loadConfig(env = process.env) {
   const configDir = env.MINIGATE_CONFIG_DIR || path.join(os.homedir(), '.config', 'minigate');
@@ -24,12 +24,13 @@ function loadConfig(env = process.env) {
     proxyPidFile: path.join(configDir, 'proxy.pid'),
     proxyDir: path.join(configDir, 'proxy'),
     pinsFile: path.join(configDir, 'pins.json'),
+    opencodeCatalogFile: path.join(configDir, 'opencode-catalog.json'),
     claudeBin: env.MINIGATE_CLAUDE_BIN || 'claude',
     relayIdleMs: milliseconds(env.MINIGATE_RELAY_IDLE_MS, 30 * 60 * 1000, 'MINIGATE_RELAY_IDLE_MS'),
     claudeDir: env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
     // Unset means the pinned version's GitHub release.
     proxyReleaseUrl: env.MINIGATE_PROXY_RELEASE_URL || undefined,
-    opencodeModelsUrl: env.MINIGATE_OPENCODE_MODELS_URL || DEFAULT_OPENCODE_MODELS_URL,
+    opencodeBaseUrl: env.MINIGATE_OPENCODE_BASE_URL || DEFAULT_OPENCODE_BASE_URL,
     // The Grok CLI's own file: read, never written.
     grokModelsCache: path.join(os.homedir(), '.grok', 'models_cache.json'),
   };

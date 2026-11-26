@@ -11,10 +11,10 @@ function requestedEffort(payload) {
 
 // effortLevels(model) resolves to the levels the model takes: [] means a fixed
 // level, null that its Provider has no table (providers.js `effortLevels`).
-function createEffortTables({ opencodeModels }) {
+function createEffortTables({ opencodeCatalog }) {
   const sources = {
     'opencode-catalog': async (model) => {
-      const entry = await opencodeModels.find(model);
+      const entry = await opencodeCatalog.find(model);
       if (!entry) return null;
       const levels = entry.capabilities?.reasoning?.effort;
       return Array.isArray(levels) ? levels.filter((level) => typeof level === 'string') : [];

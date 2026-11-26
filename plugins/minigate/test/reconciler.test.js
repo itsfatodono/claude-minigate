@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { startReconcilerHarness } = require('./support/reconciler.js');
+const { startReconcilerHarness, openCodeModel } = require('./support/reconciler.js');
+const { reconcileReporting } = require('../lib/reconciler.js');
 
 const SOL_AGENT = `---
 name: mg-codex-gpt-6.1-sol
@@ -34,14 +35,14 @@ test('a Selected model of an enabled, logged-in Provider gets a Generated agent'
   assert.equal(h.readAgent('codex-gpt-6.1-sol.md'), SOL_AGENT);
 });
 
-test('only Selected models of enabled, logged-in Providers get agents; OpenCode agents use the id without its prefix', async (t) => {
+test('only Selected models of enabled, logged-in Providers get agents', async (t) => {
   const h = await harness(t);
   h.writeState({
     providers: {
       codex: { enabled: true, selected: ['gpt-6.1-sol', 'opus', 'claude-opus-5-5'] },
       grok: { enabled: false, selected: ['grok-4.7'] },
       kimi: { enabled: true, selected: ['kimi-k3'] },
-      opencode: { enabled: true, selected: ['opencode-go/glm-5', 'glm-5', 'opencode-go/claude-haiku-5-5'] },
+      opencode: { enabled: true, selected: ['glm-5', 'claude-haiku-5-5'] },
     },
   });
   h.setAuth({ codex: 0, grok: 0, kimi: 1 });
@@ -52,20 +53,19 @@ test('only Selected models of enabled, logged-in Providers get agents; OpenCode 
   assert.deepEqual(h.agentFiles(), ['codex-gpt-6.1-sol.md', 'opencode-glm-5.md']);
   assert.match(h.readAgent('opencode-glm-5.md'), /^name: mg-opencode-glm-5$/m);
   assert.match(h.readAgent('opencode-glm-5.md'), /^model: claude-mg-opencode-glm-5\[1m\]$/m);
-  assert.match(h.readAgent('opencode-glm-5.md'), /the model opencode-go\/glm-5 from the opencode provider/);
   // Disabled Providers are not even asked whether they are logged in.
   assert.deepEqual(h.authCalls().sort(), ['codex auth status', 'kimi auth status']);
 });
 
 test('deselecting, disabling and logging out remove the agent', async (t) => {
   const h = await harness(t);
-  h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol', 'gpt-6-astra'] }, kimi: { enabled: true, selected: ['kimi-k3'] }, opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
+  h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol', 'gpt-6-astra'] }, kimi: { enabled: true, selected: ['kimi-k3'] }, opencode: { enabled: true, selected: ['glm-5'] } } });
   h.setAuth({ codex: 0, kimi: 0 });
   h.writeKey('opencode', 'oc_sk_test');
   await h.reconcile();
   assert.deepEqual(h.agentFiles(), ['codex-gpt-6-astra.md', 'codex-gpt-6.1-sol.md', 'kimi-kimi-k3.md', 'opencode-glm-5.md']);
 
-  h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol'] }, kimi: { enabled: false, selected: ['kimi-k3'] }, opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
+  h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol'] }, kimi: { enabled: false, selected: ['kimi-k3'] }, opencode: { enabled: true, selected: ['glm-5'] } } });
   h.writeKey('opencode', '');
   await h.reconcile();
 
@@ -82,6 +82,111 @@ test('a model the proxy no longer lists loses its agent', async (t) => {
   await h.reconcile();
 
   assert.deepEqual(h.agentFiles(), []);
+});
+
+test('OpenCode Go agents come from OpenCode Go\'s own catalog: models with tools and text input, whatever the proxy lists', async (t) => {
+  const h = await harness(t);
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['glm-5', 'hy4', 'claude-haiku-5-5', 'text-embedding-4', 'whisper-go', 'omen-alpha'] } } });
+  h.writeKey('opencode', 'oc_sk_test');
+
+  await h.reconcile();
+
+  assert.deepEqual(h.agentFiles(), ['opencode-glm-5.md', 'opencode-hy4.md']);
+  assert.match(h.readAgent('opencode-hy4.md'), /^model: claude-mg-opencode-hy4\[1m\]$/m);
+  assert.match(h.readAgent('opencode-hy4.md'), /the model hy4 from the opencode provider/);
+});
+
+test('a Selected OpenCode Go model that OpenCode Go no longer lists loses its agent', async (t) => {
+  const h = await harness(t);
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['glm-5', 'hy4'] } } });
+  h.writeKey('opencode', 'oc_sk_test');
+  await h.reconcile();
+  assert.deepEqual(h.agentFiles(), ['opencode-glm-5.md', 'opencode-hy4.md']);
+
+  h.setOpenCodeCatalog([openCodeModel('hy4')]);
+  await h.reconcile();
+
+  assert.deepEqual(h.agentFiles(), ['opencode-hy4.md']);
+});
+
+test('when OpenCode Go\'s list cannot be read, the reconcile works from the last good copy', async (t) => {
+  const h = await harness(t);
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['glm-5'] } } });
+  h.writeKey('opencode', 'oc_sk_test');
+  await h.reconcile();
+  h.setOpenCodeCatalog(null);
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['glm-5', 'hy4'] } } });
+
+  const result = await reconcileReporting(h.inputs);
+
+  assert.deepEqual(result, {});
+  assert.deepEqual(h.agentFiles(), ['opencode-glm-5.md', 'opencode-hy4.md']);
+});
+
+for (const [unreadable, setUp] of [
+  ['does not answer', (h) => h.setOpenCodeCatalog(null)],
+  ['answers without a model list', (h) => h.setOpenCodeCatalog({ not: 'a list' })],
+]) {
+  test(`when OpenCode Go's list ${unreadable} and there is no copy of it, a reconcile with OpenCode Go in use changes nothing on disk`, async (t) => {
+    const h = await harness(t);
+    h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol'] }, opencode: { enabled: true, selected: ['glm-5'] } } });
+    h.setAuth({ codex: 0 });
+    h.writeKey('opencode', 'oc_sk_test');
+    await h.reconcile();
+    fs.rmSync(h.opencodeCatalogFile);
+    const before = snapshot(h);
+    setUp(h);
+    h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol', 'gpt-6-astra'] }, opencode: { enabled: true, selected: ['glm-5'] } } });
+
+    const result = await reconcileReporting(h.inputs);
+
+    assert.match(result.reconcileError, /cannot read OpenCode Go's model list/);
+    assert.deepEqual(snapshot(h), before);
+    assert.deepEqual(before.agents, ['codex-gpt-6.1-sol.md', 'opencode-glm-5.md']);
+  });
+}
+
+test('with OpenCode Go not in use, an OpenCode Go list that cannot be read never blocks a reconcile', async (t) => {
+  const h = await harness(t);
+  h.setOpenCodeCatalog(null);
+  h.writeState({ providers: { codex: { enabled: true, selected: ['gpt-6.1-sol'] }, opencode: { enabled: true, selected: [] } } });
+  h.setAuth({ codex: 0 });
+  h.writeKey('opencode', 'oc_sk_test');
+
+  const result = await reconcileReporting(h.inputs);
+
+  assert.deepEqual(result, {});
+  assert.deepEqual(h.agentFiles(), ['codex-gpt-6.1-sol.md']);
+});
+
+function snapshot(h) {
+  const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+  return { agents: h.agentFiles(), settings: read(h.settingsFile), discovery: read(h.discoveryFile) };
+}
+
+test('OpenCode Go selections held under the opencode-go/ prefix count as the bare name, and a reconcile leaves state.json as it was', async (t) => {
+  const h = await harness(t);
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5', 'hy4'] } } });
+  h.writeKey('opencode', 'oc_sk_test');
+  const before = fs.readFileSync(h.inputs.stateFile, 'utf8');
+
+  await h.reconcile();
+
+  assert.deepEqual(h.agentFiles(), ['opencode-glm-5.md', 'opencode-hy4.md']);
+  assert.equal(fs.readFileSync(h.inputs.stateFile, 'utf8'), before);
+});
+
+test('a reconcile that cannot learn the OpenCode Go Catalog changes nothing on disk, State held under the opencode-go/ prefix included', async (t) => {
+  const h = await harness(t);
+  h.setOpenCodeCatalog(null);
+  h.writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'], seen: ['opencode-go/glm-5'] } } });
+  h.writeKey('opencode', 'oc_sk_test');
+  const before = { state: fs.readFileSync(h.inputs.stateFile, 'utf8'), ...snapshot(h) };
+
+  const result = await reconcileReporting(h.inputs);
+
+  assert.match(result.reconcileError, /cannot read OpenCode Go's model list/);
+  assert.deepEqual({ state: fs.readFileSync(h.inputs.stateFile, 'utf8'), ...snapshot(h) }, before);
 });
 
 test('files without the minigate marker are never overwritten or deleted', async (t) => {
@@ -128,7 +233,7 @@ test('the discovery cache lists exactly the target models, under the wired Route
       codex: { enabled: true, selected: ['gpt-6.1-sol', 'gpt-6-astra', 'opus'] },
       grok: { enabled: false, selected: ['grok-4.7'] },
       kimi: { enabled: true, selected: ['kimi-k3'] },
-      opencode: { enabled: true, selected: ['opencode-go/glm-5'] },
+      opencode: { enabled: true, selected: ['glm-5'] },
     },
   });
   h.setAuth({ codex: 0, grok: 0, kimi: 1 });

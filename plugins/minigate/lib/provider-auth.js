@@ -13,8 +13,7 @@ const DEFAULT_TTL_MS = 60000;
 // Asks the login flow for plain output; `pane login` still filters what it prints.
 const PLAIN_OUTPUT_ENV = { NO_COLOR: '1', TERM: 'dumb' };
 
-// The gateway passes its own `keyStatus`: the keys the running proxy was started with.
-function createProviderAuth({ proxyCommand, keysDir, ttlMs = DEFAULT_TTL_MS, keyStatus = (provider) => keyFileStatus(keysDir, provider) }) {
+function createProviderAuth({ proxyCommand, keysDir, ttlMs = DEFAULT_TTL_MS }) {
   // `ttlMs` bounds how long a Logout made outside the pane goes unnoticed.
   const known = new Map();
 
@@ -33,7 +32,7 @@ function createProviderAuth({ proxyCommand, keysDir, ttlMs = DEFAULT_TTL_MS, key
 
   const byKind = {
     key: {
-      status: (provider) => keyStatus(provider),
+      status: (provider) => readKeyFile(keysDir, provider),
       logout: (provider) => fs.promises.rm(path.join(keysDir, provider), { force: true }),
     },
     oauth: {
@@ -44,9 +43,15 @@ function createProviderAuth({ proxyCommand, keysDir, ttlMs = DEFAULT_TTL_MS, key
   const kindOf = (provider) => byKind[PROVIDERS[provider].auth];
 
   return {
-    // Resolves to { status: 'present' | 'absent' } or { status: 'error' | 'unavailable', detail }.
+    // Resolves to { status: 'present' | 'absent' } or { status: 'error', detail }.
     // `stateStamp` identifies the State the caller read; a different one drops a kept answer.
-    status(provider, stateStamp) {
+    async status(provider, stateStamp) {
+      const { key, ...login } = await kindOf(provider).status(provider, stateStamp);
+      return login;
+    },
+    // The same, with `key` too for a key Provider that is present: the key it was found
+    // present with, so whoever sends it sends that one.
+    statusWithKey(provider, stateStamp) {
       return kindOf(provider).status(provider, stateStamp);
     },
     // Resolves to the flow's exit code, null when killed.
@@ -133,33 +138,14 @@ async function runStatus(proxyCommand, provider) {
   });
 }
 
-async function keyFileStatus(keysDir, provider) {
-  return (await readKeyFile(keysDir, provider)).login;
-}
-
 async function readKeyFile(keysDir, provider) {
   try {
-    const key = (await fs.promises.readFile(path.join(keysDir, provider), 'utf8')).trim() || null;
-    return { key, login: { status: key ? 'present' : 'absent' } };
+    const key = (await fs.promises.readFile(path.join(keysDir, provider), 'utf8')).trim();
+    return key ? { status: 'present', key } : { status: 'absent' };
   } catch (error) {
-    if (error.code === 'ENOENT') return { key: null, login: { status: 'absent' } };
-    return { key: null, login: { status: 'error', detail: `cannot read the ${provider} key: ${error.code || error.message}` } };
+    if (error.code === 'ENOENT') return { status: 'absent' };
+    return { status: 'error', detail: `cannot read the ${provider} key: ${error.code || error.message}` };
   }
 }
 
-// Only minigate's key files count: the fallback variables are unset, never inherited.
-async function readProxyKeys(keysDir) {
-  const env = {};
-  const logins = {};
-  for (const [provider, { auth, keyEnv }] of Object.entries(PROVIDERS)) {
-    if (auth !== 'key') continue;
-    const [first, ...fallbacks] = keyEnv;
-    const { key, login } = await readKeyFile(keysDir, provider);
-    env[first] = key ?? undefined;
-    for (const name of fallbacks) env[name] = undefined;
-    logins[provider] = login;
-  }
-  return { env, logins };
-}
-
-module.exports = { createProviderAuth, readProxyKeys };
+module.exports = { createProviderAuth };

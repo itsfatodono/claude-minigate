@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { startHarness } = require('./support/router.js');
 
 const CLAUDE_BODY = '{ "model":"claude-opus-5-5[1m]",  "max_tokens" : 64, "messages":[{"role":"user","content":"h\\u00e9llo"}] }';
-const OPENCODE_GLM = { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } };
+const OPENCODE_GLM = { opencode: { enabled: true, selected: ['glm-5'] } };
 const APPLY_STATE = { method: 'POST', path: '/_minigate/apply-state' };
 
 async function turnedOff(t, options) {

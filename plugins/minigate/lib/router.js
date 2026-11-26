@@ -1,12 +1,15 @@
 // Claude model requests reach Anthropic as the exact bytes and raw headers received;
-// only a request minigate-request.js prepared ever reaches the proxy (ADR 0001).
+// only a request minigate-request.js prepared ever reaches the proxy or a Direct
+// provider (ADR 0001, ADR 0003).
 const http = require('node:http');
 const https = require('node:https');
+const { directUpstream } = require('./direct-upstream.js');
 const { createGatewayMode } = require('./gateway-mode.js');
 const { isJsonObject } = require('./json-object.js');
 const { createMinigateRequests } = require('./minigate-request.js');
 const { isMinigateModelId } = require('./model-id.js');
 const { createProviderAuth } = require('./provider-auth.js');
+const { PROVIDERS } = require('./providers.js');
 const { createRouteLog } = require('./route-log.js');
 
 const DEFAULT_RELAY_IDLE_MS = 30 * 60 * 1000;
@@ -20,39 +23,47 @@ const HOP_BY_HOP = new Set([
 const ANTHROPIC_CREDENTIALS = ['authorization', 'x-api-key', 'cookie'];
 
 // Turned off, the Router closes after `relayIdleMs` without a request and then calls `onIdleExit`.
-async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, stateFile, learnedFile, routeLog, authTtlMs, providerModels, relayIdleMs = DEFAULT_RELAY_IDLE_MS, onIdleExit = () => {} }) {
-  const anthropic = { name: 'Anthropic upstream', url: new URL(anthropicUpstream), drop: [] };
-  const auth = createProviderAuth({ proxyCommand, ttlMs: authTtlMs, keyStatus: (provider) => keyOfRunningProxy(proxy, provider) });
+async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, stateFile, learnedFile, keysDir, routeLog, authTtlMs, providerSettings, relayIdleMs = DEFAULT_RELAY_IDLE_MS, onIdleExit = () => {} }) {
+  const anthropicUrl = new URL(anthropicUpstream);
+  const auth = createProviderAuth({ proxyCommand, keysDir, ttlMs: authTtlMs });
   const log = createRouteLog(routeLog);
-  const minigateRequests = createMinigateRequests({ stateFile, auth, learnedFile, providerModels });
+  const minigateRequests = createMinigateRequests({ stateFile, auth, learnedFile, providerSettings });
   // Not close(): a reply Anthropic is still streaming ends first.
   const mode = createGatewayMode({ stateFile, proxy, relayIdleMs, onIdle: () => server.close(() => onIdleExit()) });
 
   async function route(req, res, body) {
     const parsed = parseJson(body);
     const id = typeof parsed?.model === 'string' ? parsed.model : null;
-    const path = upstreamUrl(anthropic.url, req.url).pathname;
+    const path = upstreamUrl(anthropicUrl, req.url).pathname;
     if (!isMinigateModelId(id)) {
+      const anthropic = { name: 'the Anthropic upstream', target: upstreamUrl(anthropicUrl, req.url), headers: withoutHeaders(req.rawHeaders, HOP_BY_HOP) };
       relay(req, res, body, anthropic, (result) => log.record({ model: id, backend: 'anthropic', path, result }));
       return;
     }
     const prepared = await minigateRequests.prepare({ id, request: parsed, path, headers: req.headers });
     const record = { model: id, provider: prepared.model?.provider ?? null, nativeModel: prepared.model?.nativeModel ?? null, path };
-    if (prepared.refusal) {
-      log.record({ ...record, backend: 'minigate', result: prepared.refusal.reason });
-      sendError(res, prepared.refusal.status, prepared.refusal.errorType, prepared.refusal.message);
+    const destination = prepared.refusal ? { backend: 'minigate', refusal: prepared.refusal } : await destinationOf(req, prepared);
+    if (destination.refusal) {
+      log.record({ ...record, backend: destination.backend, result: destination.refusal.reason });
+      sendError(res, destination.refusal.status, destination.refusal.errorType, destination.refusal.message);
       return;
     }
-    let proxyUrl;
+    const upstream = { ...destination.upstream, watch: prepared.watch };
+    relay(req, res, prepared.body, upstream, (result, extra) => log.record({ ...record, backend: destination.backend, ...prepared.efforts(), result, ...extra }));
+  }
+
+  // A Direct provider is recorded under its own name; every other Provider as `proxy`.
+  async function destinationOf(req, { model: { provider }, key }) {
+    const { reach } = PROVIDERS[provider];
+    if (reach.via === 'direct') {
+      return { backend: provider, upstream: directUpstream({ reach, baseUrl: providerSettings[reach.baseUrlSetting], key, clientReq: req }) };
+    }
     try {
-      proxyUrl = (await proxy.ensureRunning()).url;
+      const proxyUrl = new URL((await proxy.ensureRunning()).url);
+      return { backend: 'proxy', upstream: { name: 'the proxy', target: upstreamUrl(proxyUrl, req.url), headers: withoutHeaders(req.rawHeaders, [...HOP_BY_HOP, ...ANTHROPIC_CREDENTIALS]) } };
     } catch (error) {
-      log.record({ ...record, backend: 'proxy', result: 'proxy_unavailable' });
-      sendError(res, 502, 'api_error', `minigate: could not start the proxy: ${error.message}`);
-      return;
+      return { backend: 'proxy', refusal: { reason: 'proxy_unavailable', status: 502, errorType: 'api_error', message: `minigate: could not start the proxy: ${error.message}` } };
     }
-    const upstream = { name: 'proxy', url: new URL(proxyUrl), drop: ANTHROPIC_CREDENTIALS, watch: prepared.watch };
-    relay(req, res, prepared.body, upstream, (result, extra) => log.record({ ...record, backend: 'proxy', ...prepared.efforts(), result, ...extra }));
   }
 
   const server = http.createServer((req, res) => {
@@ -61,7 +72,7 @@ async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, state
       answerHealth(res);
       return;
     }
-    if (CONTROL_PATHS.has(req.url)) {
+    if (req.url === APPLY_STATE_PATH) {
       req.resume();
       control(req, res).catch((error) => {
         console.error(`minigate: ${req.url} failed: ${error.stack || error.message}`);
@@ -91,11 +102,10 @@ async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, state
   async function control(req, res) {
     if (req.method !== 'POST') return sendError(res, 405, 'invalid_request_error', 'minigate: use POST.');
     if (req.headers.origin != null) return sendError(res, 403, 'permission_error', 'minigate: not from a web page.');
-    const restarting = req.url === PROXY_RESTART_PATH;
     try {
-      return sendJson(res, 200, { ok: true, ...await (restarting ? mode.restartProxy() : mode.apply()) });
+      return sendJson(res, 200, { ok: true, ...await mode.apply() });
     } catch (error) {
-      return sendError(res, 502, 'api_error', `minigate: could not ${restarting ? 'restart' : 'start'} the proxy: ${error.message}`);
+      return sendError(res, 502, 'api_error', `minigate: could not start the proxy: ${error.message}`);
     }
   }
 
@@ -110,24 +120,11 @@ async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, state
   };
 }
 
-// A key-based Provider is logged in when the running proxy was started with its key.
-async function keyOfRunningProxy(proxy, provider) {
-  try {
-    return (await proxy.ensureRunning()).launch.logins[provider];
-  } catch (error) {
-    return { status: 'unavailable', detail: `could not start the proxy: ${error.message}` };
-  }
-}
-
 // Outside /v1/, so it can never shadow an Anthropic path. `minigate start`
 // reads it to tell a running minigate from anything else on the port.
 const HEALTH_PATH = '/_minigate/health';
 // Answers once State's mode is in effect.
 const APPLY_STATE_PATH = '/_minigate/apply-state';
-// Starts the proxy again, so it takes the env built from the key files at
-// that start; a turned-off gateway keeps it stopped.
-const PROXY_RESTART_PATH = '/_minigate/proxy/restart';
-const CONTROL_PATHS = new Set([APPLY_STATE_PATH, PROXY_RESTART_PATH]);
 
 function answerHealth(res) {
   sendJson(res, 200, { ok: true, service: 'minigate', pid: process.pid });
@@ -172,6 +169,7 @@ function sendError(res, status, type, message) {
   res.end(payload);
 }
 
+// `upstream` is `{ name, target, headers }`: `headers` are raw pairs without Host and Content-Length.
 // With a `watch`, an error answer is held back for `resend` or `overflow` to replace;
 // a successful one streams through `usage` untouched.
 function relay(clientReq, clientRes, body, upstream, done) {
@@ -183,8 +181,8 @@ function relay(clientReq, clientRes, body, upstream, done) {
   };
   let upReq;
   const send = (attempt) => {
-    const target = upstreamUrl(upstream.url, clientReq.url);
-    const headers = ['Host', target.host, ...withoutHeaders(clientReq.rawHeaders, [...HOP_BY_HOP, ...upstream.drop])];
+    const { target } = upstream;
+    const headers = ['Host', target.host, ...upstream.headers];
     if (attempt.length > 0 || clientReq.headers['content-length'] != null) headers.push('Content-Length', String(attempt.length));
     const transport = target.protocol === 'https:' ? https : http;
     upReq = transport.request(target, { method: clientReq.method, headers }, (upRes) => {
@@ -217,7 +215,7 @@ function relay(clientReq, clientRes, body, upstream, done) {
       settle('upstream_unreachable');
       const payload = JSON.stringify({
         type: 'error',
-        error: { type: 'api_error', message: `minigate could not reach the ${upstream.name}: ${error.code || error.message}` },
+        error: { type: 'api_error', message: `minigate could not reach ${upstream.name}: ${error.code || error.message}` },
       });
       clientRes.writeHead(502, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) });
       clientRes.end(payload);
@@ -281,4 +279,4 @@ function withoutHeaders(rawHeaders, names) {
   return out;
 }
 
-module.exports = { startRouter, HEALTH_PATH, APPLY_STATE_PATH, PROXY_RESTART_PATH };
+module.exports = { startRouter, HEALTH_PATH, APPLY_STATE_PATH };

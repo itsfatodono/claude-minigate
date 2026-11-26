@@ -4,10 +4,10 @@
 const fs = require('node:fs');
 const { PROVIDERS } = require('./providers.js');
 
-function createModelLimits({ opencodeModels, grokModelsCache }) {
+function createModelLimits({ opencodeCatalog, grokModelsCache }) {
   const sources = {
     'grok-models-cache': (model) => grokLimit(grokModelsCache, model.nativeModel),
-    'opencode-catalog': async (model) => positiveTokens((await opencodeModels.find(model))?.limit?.context),
+    'opencode-catalog': async (model) => positiveTokens((await opencodeCatalog.find(model))?.limit?.context),
   };
 
   async function limitOf(model) {

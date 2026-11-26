@@ -12,9 +12,9 @@ const HEALTH_POLL_MS = 50;
 const ORPHAN_STOP_MS = 5000;
 const LOOPBACK = '127.0.0.1';
 
-// `launch` runs at every start; an undefined env value removes the variable.
+// `env` is laid over the gateway's own environment; an undefined value removes the variable.
 // `pidFile` records the child, so the next gateway can stop it after a crash.
-function createProxySupervisor({ command, port, launch = async () => ({ env: {} }), logFile, pidFile, readyTimeoutMs = DEFAULT_READY_TIMEOUT_MS }) {
+function createProxySupervisor({ command, port, env = {}, logFile, pidFile, readyTimeoutMs = DEFAULT_READY_TIMEOUT_MS }) {
   let portInUse = port === 0 ? null : port;
   let current = null;
 
@@ -23,14 +23,10 @@ function createProxySupervisor({ command, port, launch = async () => ({ env: {} 
     return current.ready;
   }
 
-  // `previous` is a run still shutting down: it holds the port until it is gone.
-  function startRun(previous) {
+  function startRun() {
     const run = { child: null, stopped: false };
     run.ready = (async () => {
-      if (previous) await stopRun(previous);
       const argv = await command();
-      const launched = await launch();
-      const childEnv = withEnv(process.env, launched.env);
       if (portInUse == null) portInUse = await freePort();
       await stopOrphan(pidFile);
       if (await isListening(portInUse)) throw new Error(`port ${portInUse} is in use by something that is not minigate's proxy; stop it or set MINIGATE_PROXY_PORT`);
@@ -40,7 +36,7 @@ function createProxySupervisor({ command, port, launch = async () => ({ env: {} 
       const out = openLog(logFile);
       try {
         run.child = spawn(fullArgv[0], fullArgv.slice(1), {
-          env: { ...childEnv, PORT: String(portInUse) },
+          env: { ...withEnv(process.env, env), PORT: String(portInUse) },
           stdio: ['ignore', out, out],
           windowsHide: true,
         });
@@ -62,7 +58,7 @@ function createProxySupervisor({ command, port, launch = async () => ({ env: {} 
       await Promise.race([waitHealthy(url, readyTimeoutMs, run), failed]);
       // An answer while our child is already gone came from someone else on the port.
       if (run.child.exitCode != null || run.child.signalCode != null) throw new Error(`the proxy exited before answering on ${url}; see ${logFile}`);
-      return { url, launch: launched };
+      return { url };
     })();
     run.ready.catch(() => {
       if (current === run) current = null;
@@ -77,13 +73,7 @@ function createProxySupervisor({ command, port, launch = async () => ({ env: {} 
     if (run) await stopRun(run);
   }
 
-  // Callers that arrive while the old proxy shuts down wait for the new one.
-  function restart() {
-    current = startRun(current);
-    return current.ready;
-  }
-
-  return { ensureRunning, restart, stop };
+  return { ensureRunning, stop };
 }
 
 function withEnv(base, overrides) {

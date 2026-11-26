@@ -21,11 +21,10 @@ async function admit(id, { stateFile, auth }) {
   if (!isEnabled(state, provider)) return refuse('provider_disabled', 400, `the ${provider} provider is disabled; enable it in /minigate to use ${id}.`, model);
   if (!isSelected(state, provider, nativeModel)) return refuse('not_selected', 400, `${nativeModel} from ${provider} is not a Selected model; select it in /minigate to use it.`, model);
 
-  const login = await auth.status(provider, state.stamp);
+  const login = await auth.statusWithKey(provider, state.stamp);
   if (login.status === 'absent') return refuse('not_logged_in', 400, `not logged in to ${provider}; log in from /minigate to use ${id}.`, model);
-  if (login.status === 'unavailable') return refuse('proxy_unavailable', 502, login.detail, model, 'api_error');
   if (login.status === 'error') return refuse('auth_check_failed', 500, `could not check the ${provider} login: ${login.detail}`, model, 'api_error');
-  return { model, providerState: state.providers[provider] };
+  return { model, providerState: state.providers[provider], key: login.key };
 }
 
 // Refusals are invalid_request_error, never authentication_error: Claude Code

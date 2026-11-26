@@ -120,25 +120,6 @@ test('a failing login check is an API error, not a pass', async (t) => {
   assert.equal(h.proxy.requests.length, 0);
 });
 
-test('a key-based Provider is logged in exactly when the proxy started with a key from its key file', async (t) => {
-  const h = await startHarness();
-  t.after(h.close);
-  h.writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
-
-  const without = await refusal(await h.send({ body: body('claude-mg-opencode-glm-5') }));
-  h.writeKey('opencode', '  \n');
-  const blank = await refusal(await h.send({ body: body('claude-mg-opencode-glm-5') }));
-  h.writeKey('opencode', 'oc_sk_test');
-  const withKey = await h.send({ body: body('claude-mg-opencode-glm-5') });
-
-  assert.match(without.message, /not logged in to opencode/);
-  assert.match(blank.message, /not logged in to opencode/);
-  assert.equal(withKey.status, 200);
-  assert.equal(h.proxy.requests.length, 1);
-  assert.equal(JSON.parse(h.proxy.requests[0].body).model, 'opencode-go/glm-5');
-  assert.deepEqual(h.authCalls(), []);
-});
-
 test('a change to State applies to the very next request', async (t) => {
   const h = await startHarness();
   t.after(h.close);
@@ -207,13 +188,13 @@ test('a failed login check is not cached', async (t) => {
   assert.equal(ok.status, 200);
 });
 
-test('the same model Selected from two Providers goes to each Provider under its own Native model id', async (t) => {
+test('the same model Selected from two Providers goes to each Provider under its own name there', async (t) => {
   const h = await startHarness();
   t.after(h.close);
   h.writeState({
     providers: {
       kimi: { enabled: true, selected: ['kimi-k3'] },
-      opencode: { enabled: true, selected: ['opencode-go/kimi-k3'] },
+      opencode: { enabled: true, selected: ['kimi-k3'] },
     },
   });
   h.setAuth({ kimi: 0 });
@@ -225,14 +206,15 @@ test('the same model Selected from two Providers goes to each Provider under its
   h.writeState({
     providers: {
       kimi: { enabled: true, selected: ['kimi-k3'] },
-      opencode: { enabled: true, selected: ['opencode-go/kimi-k3'] },
+      opencode: { enabled: true, selected: ['kimi-k3'] },
     },
   });
   const opencodeStays = await h.send({ body: body('claude-mg-opencode-kimi-k3[1m]') });
   const kimiGone = await refusal(await h.send({ body: body('claude-mg-kimi-kimi-k3[1m]') }));
 
   assert.equal(opencodeStays.status, 200);
-  assert.deepEqual(h.proxy.requests.map((r) => JSON.parse(r.body).model), ['kimi-k3', 'opencode-go/kimi-k3', 'opencode-go/kimi-k3']);
+  assert.deepEqual(h.proxy.requests.map((r) => JSON.parse(r.body).model), ['kimi-k3']);
+  assert.deepEqual(h.opencodeMessages().map((r) => JSON.parse(r.body).model), ['kimi-k3', 'kimi-k3']);
   assert.match(kimiGone.message, /not logged in to kimi/);
 });
 
@@ -340,74 +322,18 @@ test('a proxy that died is started again by the next request, which succeeds', a
   assert.notEqual(JSON.parse(second.body).pid, pid);
 });
 
-test('the control path restarts the proxy, and the next request reaches the new one', async (t) => {
-  const h = await startHarness({ realProxy: true });
-  t.after(h.close);
-  h.writeState(CODEX_SOL);
-  h.setAuth({ codex: 0 });
-  const send = () => h.send({ body: body('claude-mg-codex-gpt-6.1-sol') });
-  const { pid } = JSON.parse((await send()).body);
-
-  const restarted = await h.send({ path: '/_minigate/proxy/restart' });
-
-  assert.equal(restarted.status, 200);
-  assert.equal(JSON.parse(restarted.body).ok, true);
-  assert.notEqual(JSON.parse((await send()).body).pid, pid);
-});
-
-test('a key written after the proxy started counts only once the proxy is restarted with it', async (t) => {
-  const h = await startHarness({ realProxy: true });
-  t.after(h.close);
-  h.writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
-  const send = () => h.send({ body: body('claude-mg-opencode-glm-5') });
-  const before = await send();
-
-  h.writeKey('opencode', 'oc_sk_later');
-  const unrestarted = await send();
-  await h.send({ path: '/_minigate/proxy/restart' });
-  const restarted = await send();
-
-  assert.match(JSON.parse(before.body).error.message, /not logged in to opencode/);
-  assert.match(JSON.parse(unrestarted.body).error.message, /not logged in to opencode/);
-  assert.equal(restarted.status, 200);
-  assert.equal(JSON.parse(restarted.body).opencodeKey, 'oc_sk_later');
-});
-
-test('the proxy restart path takes only a POST, and never from a web page', async (t) => {
-  let restarts = 0;
-  const h = await startHarness({ proxySupervisor: { restart: async () => { restarts += 1; }, stop: async () => {} } });
+test('the apply-state path takes only a POST, and never from a web page', async (t) => {
+  let starts = 0;
+  const h = await startHarness({ proxySupervisor: { ensureRunning: async () => { starts += 1; }, stop: async () => {} } });
   t.after(h.close);
 
-  const fromPage = await h.send({ path: '/_minigate/proxy/restart', headers: ['Origin', 'https://evil.example'] });
-  const asGet = await h.send({ method: 'GET', path: '/_minigate/proxy/restart' });
+  const fromPage = await h.send({ path: '/_minigate/apply-state', headers: ['Origin', 'https://evil.example'] });
+  const asGet = await h.send({ method: 'GET', path: '/_minigate/apply-state' });
 
   assert.equal(fromPage.status, 403);
   assert.equal(asGet.status, 405);
-  assert.equal(restarts, 0);
+  assert.equal(starts, 0);
   assert.equal(h.anthropic.requests.length, 0);
-});
-
-test('a turned-off gateway keeps its proxy stopped when asked to restart it', async (t) => {
-  let restarts = 0;
-  const h = await startHarness({ proxySupervisor: { restart: async () => { restarts += 1; }, ensureRunning: async () => { restarts += 1; }, stop: async () => {} } });
-  t.after(h.close);
-  h.writeState({ turnedOff: true, providers: {} });
-
-  const res = await h.send({ path: '/_minigate/proxy/restart' });
-
-  assert.equal(res.status, 200);
-  assert.deepEqual(JSON.parse(res.body), { ok: true, turnedOff: true });
-  assert.equal(restarts, 0);
-});
-
-test('a proxy restart that fails is reported on the control path', async (t) => {
-  const h = await startHarness({ proxySupervisor: { restart: async () => { throw new Error('could not download it'); }, stop: async () => {} } });
-  t.after(h.close);
-
-  const res = await h.send({ path: '/_minigate/proxy/restart' });
-
-  assert.equal(res.status, 502);
-  assert.match(JSON.parse(res.body).error.message, /could not download it/);
 });
 
 test('a proxy that cannot be started is an API error, recorded as such', async (t) => {
@@ -424,16 +350,3 @@ test('a proxy that cannot be started is an API error, recorded as such', async (
   assert.equal(h.routeLog().at(-1).result, 'proxy_unavailable');
 });
 
-test('a key-based Provider whose proxy cannot be started gets the same proxy_unavailable error as any other', async (t) => {
-  const h = await startHarness({ proxySupervisor: { ensureRunning: async () => { throw new Error('could not download it'); }, stop: async () => {} } });
-  t.after(h.close);
-  h.writeState({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } });
-  h.writeKey('opencode', 'oc_sk_test');
-
-  const got = await refusal(await h.send({ body: body('claude-mg-opencode-glm-5') }));
-
-  assert.equal(got.status, 502);
-  assert.equal(got.type, 'api_error');
-  assert.match(got.message, /could not start the proxy: could not download it/);
-  assert.equal(h.routeLog().at(-1).result, 'proxy_unavailable');
-});

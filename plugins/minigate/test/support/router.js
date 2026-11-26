@@ -1,20 +1,26 @@
 'use strict';
 
-// The stand-in supervisor reads the key files at every ensureRunning, as if it
-// restarted the proxy each time; `realProxy` uses the real supervisor instead.
+// A stand-in supervisor answers with the fake proxy's URL; `realProxy` uses the real supervisor instead.
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { startRouter } = require('../../lib/router.js');
 const { createProxySupervisor } = require('../../lib/proxy-supervisor.js');
-const { readProxyKeys } = require('../../lib/provider-auth.js');
+const { PROXY_ENV } = require('../../lib/providers.js');
 const { startFakeUpstream } = require('./fake-upstream.js');
 
-async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, opencodeModels: respondOpencodeModels, proxySupervisor: givenSupervisor, realProxy = false, routeLogMaxBytes, authTtlMs, learned, relayIdleMs } = {}) {
+async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, opencode: respondOpencode, opencodeModels: respondOpencodeModels, proxySupervisor: givenSupervisor, realProxy = false, routeLogMaxBytes, authTtlMs, learned, relayIdleMs } = {}) {
   const anthropic = await startFakeUpstream(respondAnthropic);
   const proxy = await startFakeUpstream(respondProxy);
-  const opencodeModels = await startFakeUpstream(respondOpencodeModels);
+  // OpenCode Go under one base URL: its model catalog is `<base>/v1/models`,
+  // its Messages endpoint everything under `<base>/anthropic/`.
+  const opencode = await startFakeUpstream((req, res) => {
+    if (req.method === 'GET' && req.url === '/v1/models') return (respondOpencodeModels ?? noCatalog)(req, res);
+    if (req.url.startsWith('/anthropic/')) return (respondOpencode ?? answerOk)(req, res);
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end('{"type":"error","error":{"type":"not_found","message":"no route"}}');
+  });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'minigate-router-'));
   const routeLogFile = path.join(dir, 'routes.jsonl');
   const stateFile = path.join(dir, 'state.json');
@@ -23,12 +29,13 @@ async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, 
   const keysDir = path.join(dir, 'keys');
   const authFile = path.join(dir, 'proxy-auth.json');
   const grokModelsCache = path.join(dir, 'grok', 'models_cache.json');
+  const opencodeCatalogFile = path.join(dir, 'opencode-catalog.json');
   const proxyCalls = [];
   const idleExits = [];
   const proxySupervisor = givenSupervisor ?? (realProxy ? createProxySupervisor({
     command: async () => [process.execPath, path.join(__dirname, 'fake-proxy.js')],
     port: 0,
-    launch: () => readProxyKeys(keysDir),
+    env: PROXY_ENV,
     logFile: path.join(dir, 'proxy.log'),
     pidFile: path.join(dir, 'proxy.pid'),
   }) : null);
@@ -36,14 +43,15 @@ async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, 
     port: 0,
     anthropicUpstream: anthropic.url,
     proxy: proxySupervisor ?? {
-      ensureRunning: async () => { proxyCalls.push('ensureRunning'); return { url: proxy.url, launch: await readProxyKeys(keysDir) }; },
+      ensureRunning: async () => { proxyCalls.push('ensureRunning'); return { url: proxy.url }; },
       stop: async () => { proxyCalls.push('stop'); },
     },
     relayIdleMs,
     onIdleExit: () => idleExits.push(Date.now()),
     proxyCommand: async () => [process.execPath, path.join(__dirname, 'fake-proxy-cli.js'), authFile],
     authTtlMs,
-    providerModels: { opencodeModelsUrl: `${opencodeModels.url}/models`, grokModelsCache },
+    providerSettings: { opencodeBaseUrl: opencode.url, opencodeCatalogFile, grokModelsCache },
+    keysDir,
     stateFile,
     learnedFile,
     routeLog: { file: routeLogFile, ...(routeLogMaxBytes ? { maxBytes: routeLogMaxBytes } : {}) },
@@ -53,7 +61,10 @@ async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, 
     proxy,
     proxyCalls,
     idleExits,
-    opencodeModels,
+    opencode,
+    // Reads of OpenCode Go's model catalog; the rest of `opencode.requests` are Messages requests.
+    opencodeCatalogReads: () => opencode.requests.filter((r) => r.url === '/v1/models').length,
+    opencodeMessages: () => opencode.requests.filter((r) => r.url !== '/v1/models'),
     router,
     stateFile,
     learnedFile,
@@ -73,6 +84,10 @@ async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, 
       fs.mkdirSync(keysDir, { recursive: true });
       fs.writeFileSync(path.join(keysDir, provider), key, { mode: 0o600 });
     },
+    // The last good copy of OpenCode Go's list, as an earlier read left it `ageMs` ago.
+    writeOpenCodeCatalogCopy: (models, { ageMs = 0 } = {}) => {
+      fs.writeFileSync(opencodeCatalogFile, JSON.stringify({ readAt: Date.now() - ageMs, models }));
+    },
     // The Grok CLI's own model cache, which minigate only ever reads.
     writeGrokModelsCache: (cache) => {
       fs.mkdirSync(path.dirname(grokModelsCache), { recursive: true });
@@ -83,10 +98,20 @@ async function startHarness({ anthropic: respondAnthropic, proxy: respondProxy, 
       await proxySupervisor?.stop();
       await anthropic.close();
       await proxy.close();
-      await opencodeModels.close();
+      await opencode.close();
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+function noCatalog(_req, res) {
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end('{"object":"list","data":[]}');
+}
+
+function answerOk(_req, res) {
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end('{"ok":true}');
 }
 
 // `headers` is a flat raw-headers array so tests control case, order and duplicates.

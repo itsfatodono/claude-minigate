@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { PINNED_PROXY } = require('../lib/proxy-installer.js');
+const { startFakeUpstream } = require('./support/fake-upstream.js');
 
 const ENTRY = path.join(__dirname, '..', 'bin', 'minigate.js');
 const FAKE_PROXY = path.join(__dirname, 'support', 'fake-proxy.js');
@@ -23,9 +24,16 @@ async function environment(t) {
   fs.mkdirSync(path.dirname(binary), { recursive: true });
   fs.copyFileSync(FAKE_PROXY, binary);
   fs.chmodSync(binary, 0o755);
+  // The Reconciler a start spawns reads OpenCode Go's catalog.
+  const opencode = await startFakeUpstream((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"object":"list","data":[]}');
+  });
+  t.after(opencode.close);
   const env = {
     ...process.env,
     MINIGATE_CONFIG_DIR: configDir,
+    MINIGATE_OPENCODE_BASE_URL: opencode.url,
     MINIGATE_ROUTER_PORT: String(await freePort()),
     MINIGATE_PROXY_PORT: String(await freePort()),
   };
@@ -166,45 +174,36 @@ test('a relaying gateway exits when idle; session start leaves it off until `min
   pids.add((await proxyAnswer(proxyUrl)).pid);
 });
 
-test('a Selected model goes to the proxy the gateway runs, by the State and key in its config dir', posixOnly, async (t) => {
+test('an OpenCode Go model goes to the configured OpenCode Go with the key in the gateway\'s config dir', posixOnly, async (t) => {
+  const opencode = await startFakeUpstream();
+  t.after(opencode.close);
   const { env, configDir, routerUrl, pids } = await environment(t);
-  fs.writeFileSync(path.join(configDir, 'state.json'), JSON.stringify({ providers: { opencode: { enabled: true, selected: ['opencode-go/glm-5'] } } }));
+  fs.writeFileSync(path.join(configDir, 'state.json'), JSON.stringify({ providers: { opencode: { enabled: true, selected: ['glm-5'] } } }));
   fs.mkdirSync(path.join(configDir, 'keys'));
   fs.writeFileSync(path.join(configDir, 'keys', 'opencode'), 'oc_sk_test');
-  await runStart(env);
+  await runStart({ ...env, MINIGATE_OPENCODE_BASE_URL: `${opencode.url}/inference/go` });
   pids.add((await health(routerUrl)).pid);
 
   const res = await fetch(`${routerUrl}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"model":"claude-mg-opencode-glm-5[1m]","messages":[]}' });
-  const answer = await res.json();
-  pids.add(answer.pid);
 
   assert.equal(res.status, 200);
-  assert.deepEqual(answer.argv, ['serve', '--no-monitor']);
+  const [got] = opencode.requests.filter((r) => r.url.includes('/anthropic/'));
+  assert.equal(got.url, '/inference/go/anthropic/v1/messages');
+  assert.equal(got.headers.authorization, 'Bearer oc_sk_test');
+  assert.equal(JSON.parse(got.body).model, 'glm-5');
 });
 
-test('the proxy gets the OpenCode Go key from the key file at every start, and only from there', posixOnly, async (t) => {
+test('the proxy never gets an OpenCode Go key, neither from the key file nor from the gateway\'s environment', posixOnly, async (t) => {
   const { env, configDir, routerUrl, proxyUrl, pids } = await environment(t);
   const keyFile = path.join(configDir, 'keys', 'opencode');
   fs.mkdirSync(path.dirname(keyFile));
-  fs.writeFileSync(keyFile, 'oc_sk_first\n');
+  fs.writeFileSync(keyFile, 'oc_sk_test\n');
   await runStart({ ...env, CCP_OPENCODE_API_KEY: 'from-the-shell', OPENCODE_API_KEY: 'from-the-shell' });
   pids.add((await health(routerUrl)).pid);
-  const first = await waitFor(() => proxyAnswer(proxyUrl));
-  pids.add(first.pid);
+  const answer = await waitFor(() => proxyAnswer(proxyUrl));
+  pids.add(answer.pid);
 
-  fs.writeFileSync(keyFile, 'oc_sk_second');
-  const restarted = await fetch(`${routerUrl}/_minigate/proxy/restart`, { method: 'POST' });
-  const second = await proxyAnswer(proxyUrl);
-  pids.add(second.pid);
-  fs.rmSync(keyFile);
-  await fetch(`${routerUrl}/_minigate/proxy/restart`, { method: 'POST' });
-  const third = await proxyAnswer(proxyUrl);
-  pids.add(third.pid);
-
-  assert.equal(restarted.status, 200);
-  assert.equal(first.opencodeKey, 'oc_sk_first');
-  assert.equal(second.opencodeKey, 'oc_sk_second');
-  assert.equal(third.opencodeKey, null);
+  assert.deepEqual(answer.opencodeKeys, []);
 });
 
 test('each session start picks up a Claude Code update: the new version\'s pins reach settings.json', posixOnly, async (t) => {

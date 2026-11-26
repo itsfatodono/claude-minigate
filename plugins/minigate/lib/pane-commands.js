@@ -3,24 +3,24 @@
 // The pane mod has no Node APIs: it runs these through `minigate pane ...`.
 const { readCatalog, CatalogUnavailableError } = require('./catalog.js');
 const { isJsonObject } = require('./json-object.js');
-const { encodeModelId, modelName } = require('./model-id.js');
+const { encodeModelId } = require('./model-id.js');
 const { PROVIDERS } = require('./providers.js');
 const { reconcileReporting } = require('./reconciler.js');
 const { readState, updateState, isEnabled, isSelected } = require('./state.js');
 
 // A turned-off minigate has no proxy to ask, so it lists no Providers.
-async function readPaneView({ stateFile, auth, proxyUrl, opencodeModelsUrl }) {
+async function readPaneView({ stateFile, auth, proxyUrl, opencodeCatalog }) {
   const state = await readState(stateFile);
   if (state.turnedOff) return { turnedOff: true, providers: [] };
   const providers = Object.keys(PROVIDERS);
   const [catalog, logins] = await Promise.all([
-    readCatalog({ proxyUrl, opencodeModelsUrl, state }).catch((error) => {
+    readCatalog({ proxyUrl, opencodeCatalog, state }).catch((error) => {
       if (error instanceof CatalogUnavailableError) return error;
       throw error;
     }),
     Promise.all(providers.map((provider) => auth.status(provider, state.stamp))),
   ]);
-  const models = Array.isArray(catalog) ? catalog : [];
+  const { models, degraded } = catalog instanceof Error ? { models: [], degraded: {} } : catalog;
   const view = {
     turnedOff: false,
     providers: providers.map((provider, i) => ({
@@ -30,10 +30,11 @@ async function readPaneView({ stateFile, auth, proxyUrl, opencodeModelsUrl }) {
       login: logins[i],
       models: models
         .filter((model) => model.provider === provider)
-        .map((model) => ({ nativeModel: model.nativeModel, id: model.id, name: modelName(model), selected: isSelected(state, provider, model.nativeModel), isNew: model.isNew })),
+        .map((model) => ({ nativeModel: model.nativeModel, id: model.id, selected: isSelected(state, provider, model.nativeModel), isNew: model.isNew })),
+      ...degraded[provider],
     })),
   };
-  if (!Array.isArray(catalog)) view.catalogError = catalog.message;
+  if (catalog instanceof Error) view.proxyCatalogError = catalog.message;
   await markSeen(stateFile, models.filter((model) => model.isNew));
   return view;
 }
@@ -53,25 +54,24 @@ async function setModelSelected({ provider, nativeModel, selected, ...inputs }) 
 }
 
 // The key must never be part of what this resolves or throws.
-async function saveProviderKey({ provider, key, gateway, ...inputs }) {
+async function saveProviderKey({ provider, key, ...inputs }) {
   inputs.auth.saveKey(provider, key);
   await updateState(inputs.stateFile, (state) => {
     ensureProviderEntry(state, provider).enabled = true;
   });
-  const proxy = await gateway.restartProxy();
   const login = await inputs.auth.status(provider, (await readState(inputs.stateFile)).stamp);
-  return { login, enabled: true, proxy, ...(await reconcileReporting(inputs)) };
+  return { login, enabled: true, ...(await reconcileReporting(inputs)) };
 }
 
-// Logout also clears the Selected models, so a later Login starts with none; the proxy is restarted to drop the credential.
-async function logoutProvider({ provider, gateway, ...inputs }) {
+// Logout also clears the Selected models, so a later Login starts with none. The running proxy
+// reads each Provider's credential on every request, so a Logout counts at once without touching it.
+async function logoutProvider({ provider, ...inputs }) {
   await inputs.auth.logout(provider);
   await updateState(inputs.stateFile, (state) => {
     ensureProviderEntry(state, provider).selected = [];
   });
-  const proxy = await gateway.restartProxy();
   const login = await inputs.auth.status(provider, (await readState(inputs.stateFile)).stamp);
-  return { login, proxy, ...(await reconcileReporting(inputs)) };
+  return { login, ...(await reconcileReporting(inputs)) };
 }
 
 // Writes no State: a device flow waits minutes, and State writes stay one at a time in the pane's queue,

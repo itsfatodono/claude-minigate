@@ -18,16 +18,8 @@ function createGatewayMode({ stateFile, proxy, relayIdleMs, onIdle }) {
     return { turnedOff, proxy: (await proxy.ensureRunning()).url };
   }
 
-  // Off, the proxy stays stopped: turning on starts it with the env of that start.
-  async function restartProxy() {
-    const turnedOff = await isTurnedOff(stateFile);
-    if (turnedOff) return { turnedOff };
-    return { turnedOff, proxy: (await proxy.restart()).url };
-  }
-
   return {
     apply,
-    restartProxy,
     sawRequest: () => idleExit?.refresh(),
     stop: () => clearTimeout(idleExit),
   };

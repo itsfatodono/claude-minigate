@@ -37,13 +37,11 @@ test('ids that are not of the form claude-mg-<known provider>-<model> do not dec
   assert.equal(encodeModelId({ provider: 'codex', nativeModel: '' }), null);
 });
 
-test('OpenCode ids drop the proxy\'s opencode-go/ prefix, and only the prefixed Native model id has one', () => {
-  assert.equal(encodeModelId({ provider: 'opencode', nativeModel: 'opencode-go/glm-5', oneMillion: true }), 'claude-mg-opencode-glm-5[1m]');
-  assert.deepEqual(decodeModelId('claude-mg-opencode-glm-5[1m]'), { provider: 'opencode', nativeModel: 'opencode-go/glm-5', oneMillion: true });
-  assert.deepEqual(decodeModelId('claude-mg-opencode-kimi-k3'), { provider: 'opencode', nativeModel: 'opencode-go/kimi-k3', oneMillion: false });
-  assert.equal(encodeModelId({ provider: 'opencode', nativeModel: 'glm-5' }), null);
-  assert.equal(encodeModelId({ provider: 'opencode', nativeModel: 'opencode-go/' }), null);
-  assert.equal(encodeModelId({ provider: 'opencode', nativeModel: 'opencode-go/claude-haiku-5-5' }), null);
+test('an OpenCode Go Native model id is its bare OpenCode Go name, and the proxy\'s opencode-go/ form has no Minigate model id', () => {
+  assert.equal(encodeModelId({ provider: 'opencode', nativeModel: 'glm-5', oneMillion: true }), 'claude-mg-opencode-glm-5[1m]');
+  assert.deepEqual(decodeModelId('claude-mg-opencode-glm-5[1m]'), { provider: 'opencode', nativeModel: 'glm-5', oneMillion: true });
+  assert.deepEqual(decodeModelId('claude-mg-opencode-kimi-k3'), { provider: 'opencode', nativeModel: 'kimi-k3', oneMillion: false });
+  assert.equal(encodeModelId({ provider: 'opencode', nativeModel: 'opencode-go/glm-5' }), null);
+  assert.equal(encodeModelId({ provider: 'opencode', nativeModel: 'claude-haiku-5-5' }), null);
   assert.equal(decodeModelId('claude-mg-opencode-claude-haiku-5-5'), null);
-  assert.equal(encodeModelId({ provider: 'codex', nativeModel: 'opencode-go/glm-5' }), null);
 });
