@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { startHarness, headerPairs } = require('./support/router.js');
+const { version } = require('../.claude-plugin/plugin.json');
 
 const body = (model, extra = {}) => JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'hi' }], ...extra });
 
@@ -66,7 +67,7 @@ test('OpenCode Go receives only the Messages protocol headers, the key, its sess
     ['content-type', 'application/json'],
     ['authorization', 'Bearer oc_sk_test-key'],
     ['x-opencode-session', session],
-    ['user-agent', 'minigate/0.1.0'],
+    ['user-agent', `minigate/${version}`],
   ]);
 });
 

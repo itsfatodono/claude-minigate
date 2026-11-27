@@ -1,5 +1,22 @@
 {
   "name": "minigate",
-  "version": "0.1.0",
-  "description": "A local gateway that forwards Claude models to Anthropic unchanged and brings selected non-Claude models into Claude Code."
+  "version": "1.0.1",
+  "description": "Just a simple local gateway that brings non-Claude models (Codex, Kimi, Grok, Cursor, OpenCode Go, and later OpenRouter) into Claude Code's `/model` list. Gives you the ability to use nested subagents, even with non-Claude models.",
+  "author": {
+    "name": "fatodono"
+  },
+  "license": "MIT",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "gateway",
+    "model-router",
+    "codex",
+    "kimi",
+    "grok",
+    "cursor",
+    "opencode",
+    "proxy",
+    "router"
+  ]
 }

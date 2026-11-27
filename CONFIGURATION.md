@@ -23,3 +23,7 @@ Everything here is optional; minigate runs on the defaults.
 - `proxy/<version>/`: the installed claude-code-proxy.
 - `proxy.pid`: the gateway's proxy, so a later gateway can stop it after a crash.
 - `logs/routes.jsonl`: one line per routed request. `logs/gateway.log` and `logs/proxy.log` hold the processes' own output.
+
+## Nested subagents
+
+Claude Code lets subagents nest only three layers deep, whatever the model; set `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` in the `env` of your Claude Code `settings.json` (e.g. `"6"`) to go deeper.

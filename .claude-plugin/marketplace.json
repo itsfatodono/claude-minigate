@@ -8,8 +8,8 @@
     {
       "name": "minigate",
       "source": "./plugins/minigate",
-      "description": "A local gateway that forwards Claude models to Anthropic unchanged and brings selected non-Claude models into Claude Code.",
-      "version": "0.1.0"
+      "description": "Just a simple local gateway that brings non-Claude models (Codex, Kimi, Grok, Cursor, OpenCode Go, and later OpenRouter) into Claude Code's `/model` list. Gives you the ability to use nested subagents, even with non-Claude models.",
+      "version": "1.0.1"
     }
   ]
 }
