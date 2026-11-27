@@ -6,10 +6,10 @@ const net = require('node:net');
 const { execFile, spawn } = require('node:child_process');
 const { writeFileAtomic } = require('./atomic-file.js');
 const { openLog } = require('./log-file.js');
+const { terminate } = require('./terminate.js');
 
 const DEFAULT_READY_TIMEOUT_MS = 30000;
 const HEALTH_POLL_MS = 50;
-const ORPHAN_STOP_MS = 5000;
 const LOOPBACK = '127.0.0.1';
 
 // `env` is laid over the gateway's own environment; an undefined value removes the variable.
@@ -128,27 +128,6 @@ async function stopOrphan(file) {
   fs.rmSync(file, { force: true });
 }
 
-// Resolves once the process is gone, its port with it.
-function terminate(pid) {
-  return process.platform === 'win32' ? terminateOnWindows(pid) : terminateOnPosix(pid);
-}
-
-async function terminateOnPosix(pid) {
-  process.kill(pid, 'SIGTERM');
-  const deadline = Date.now() + ORPHAN_STOP_MS;
-  while (isAlive(pid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, HEALTH_POLL_MS));
-  if (isAlive(pid)) process.kill(pid, 'SIGKILL');
-}
-
-// A killed Windows process stops counting as alive while it still holds its
-// port; only its handle, held from before the kill, signals when it is gone.
-function terminateOnWindows(pid) {
-  const script = `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { try { $p.Kill() } catch {}; [void]$p.WaitForExit(${ORPHAN_STOP_MS}) }`;
-  return new Promise((resolve) => {
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: ORPHAN_STOP_MS + 10000 }, () => resolve());
-  });
-}
-
 // Windows quotes arguments that hold spaces; its quotes are dropped before comparing.
 function commandLineOf(pid) {
   const [file, args] = process.platform === 'win32'
@@ -160,15 +139,6 @@ function commandLineOf(pid) {
       resolve(process.platform === 'win32' ? line.replace(/"/g, '') : line);
     });
   });
-}
-
-function isAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === 'EPERM';
-  }
 }
 
 function isListening(port) {

@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { PINNED_PROXY } = require('../lib/proxy-installer.js');
+const { CODE_DIRS } = require('../lib/code-identity.js');
 const { startFakeUpstream } = require('./support/fake-upstream.js');
 
 const ENTRY = path.join(__dirname, '..', 'bin', 'minigate.js');
@@ -45,9 +46,9 @@ async function environment(t) {
   return { env, configDir, routerUrl: `http://127.0.0.1:${env.MINIGATE_ROUTER_PORT}`, proxyUrl: `http://127.0.0.1:${env.MINIGATE_PROXY_PORT}`, pids };
 }
 
-function runStart(env) {
+function runStart(env, entry = ENTRY) {
   return new Promise((resolve) => {
-    execFile(process.execPath, [ENTRY, 'start'], { env, timeout: 20000 }, (error, stdout, stderr) => {
+    execFile(process.execPath, [entry, 'start'], { env, timeout: 20000 }, (error, stdout, stderr) => {
       resolve({ code: error ? error.code : 0, stdout, stderr });
     });
   });
@@ -95,6 +96,73 @@ test('a second `minigate start` leaves the running gateway alone', posixOnly, as
 
   assert.equal(result.code, 0, result.stderr);
   assert.equal((await health(routerUrl)).pid, first.pid);
+});
+
+test('a session start replaces a gateway that runs other code, and the new one runs its own proxy', posixOnly, async (t) => {
+  const { env, routerUrl, proxyUrl, pids } = await environment(t);
+  const otherEntry = pluginCopy(t, (root) => fs.appendFileSync(path.join(root, 'lib', 'router.js'), '\n// changed\n'));
+  await runStart(env, otherEntry);
+  const old = await health(routerUrl);
+  pids.add(old.pid);
+  const oldProxy = await waitFor(() => proxyAnswer(proxyUrl));
+  pids.add(oldProxy.pid);
+
+  const result = await runStart(env);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /restarted/);
+  assert.equal(isAlive(old.pid), false);
+  const current = await health(routerUrl);
+  pids.add(current.pid);
+  assert.notEqual(current.pid, old.pid);
+  const proxy = await waitFor(() => proxyAnswer(proxyUrl));
+  pids.add(proxy.pid);
+  assert.notEqual(proxy.pid, oldProxy.pid);
+
+  const again = await runStart(env);
+
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal((await health(routerUrl)).pid, current.pid);
+});
+
+test('a session still open from before an update leaves the newer gateway alone', posixOnly, async (t) => {
+  const { env, routerUrl, pids } = await environment(t);
+  const newerEntry = pluginCopy(t, (root) => {
+    const manifest = path.join(root, '.claude-plugin', 'plugin.json');
+    fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, 'utf8')), version: '999.0.0' }));
+  });
+  await runStart(env, newerEntry);
+  const newer = await health(routerUrl);
+  pids.add(newer.pid);
+
+  const result = await runStart(env);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal((await health(routerUrl)).pid, newer.pid);
+});
+
+test('a session start replaces a gateway from before gateways reported their code', posixOnly, async (t) => {
+  const { env, routerUrl, pids } = await environment(t);
+  const old = await oldGateway(t, env.MINIGATE_ROUTER_PORT);
+
+  const result = await runStart(env);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(isAlive(old.pid), false);
+  const current = await health(routerUrl);
+  pids.add(current.pid);
+  assert.notEqual(current.pid, old.pid);
+});
+
+test('a gateway running other code that ignores SIGTERM is killed and replaced', posixOnly, async (t) => {
+  const { env, routerUrl, pids } = await environment(t);
+  const old = await oldGateway(t, env.MINIGATE_ROUTER_PORT, { ignoreSigterm: true });
+
+  const result = await runStart(env);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(isAlive(old.pid), false);
+  pids.add((await health(routerUrl)).pid);
 });
 
 test('two sessions starting at once end up with one gateway', posixOnly, async (t) => {
@@ -258,6 +326,32 @@ test('`minigate serve` keeps routing when the proxy cannot be installed', async 
 
   assert.equal((await health(routerUrl)).ok, true);
 });
+
+// The plugin as another install or an older checkout would have it; returns its entry.
+function pluginCopy(t, change) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'minigate-plugin-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const dir of CODE_DIRS) fs.cpSync(path.join(__dirname, '..', dir), path.join(root, dir), { recursive: true });
+  change(root);
+  return path.join(root, 'bin', 'minigate.js');
+}
+
+// A gateway as minigate ran it before its health answer carried its code.
+async function oldGateway(t, port, { ignoreSigterm = false } = {}) {
+  const script = `
+    ${ignoreSigterm ? "process.on('SIGTERM', () => {});" : ''}
+    require('node:http').createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, service: 'minigate', pid: process.pid }));
+    }).listen(${Number(port)}, '127.0.0.1', () => console.log('up'));`;
+  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => child.kill('SIGKILL'));
+  await new Promise((resolve, reject) => {
+    child.stdout.once('data', resolve);
+    child.once('exit', (code) => reject(new Error(`the old gateway exited with ${code}`)));
+  });
+  return { pid: child.pid };
+}
 
 function freePort() {
   return new Promise((resolve, reject) => {

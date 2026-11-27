@@ -23,7 +23,7 @@ const HOP_BY_HOP = new Set([
 const ANTHROPIC_CREDENTIALS = ['authorization', 'x-api-key', 'cookie'];
 
 // Turned off, the Router closes after `relayIdleMs` without a request and then calls `onIdleExit`.
-async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, stateFile, learnedFile, keysDir, routeLog, authTtlMs, providerSettings, relayIdleMs = DEFAULT_RELAY_IDLE_MS, onIdleExit = () => {} }) {
+async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, stateFile, learnedFile, keysDir, routeLog, authTtlMs, providerSettings, relayIdleMs = DEFAULT_RELAY_IDLE_MS, onIdleExit = () => {}, codeIdentity }) {
   const anthropicUrl = new URL(anthropicUpstream);
   const auth = createProviderAuth({ proxyCommand, keysDir, ttlMs: authTtlMs });
   const log = createRouteLog(routeLog);
@@ -69,7 +69,7 @@ async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, state
   const server = http.createServer((req, res) => {
     mode.sawRequest();
     if (req.url === HEALTH_PATH) {
-      answerHealth(res);
+      answerHealth(res, codeIdentity);
       return;
     }
     if (req.url === APPLY_STATE_PATH) {
@@ -121,13 +121,14 @@ async function startRouter({ port, anthropicUpstream, proxy, proxyCommand, state
 }
 
 // Outside /v1/, so it can never shadow an Anthropic path. `minigate start`
-// reads it to tell a running minigate from anything else on the port.
+// reads it to tell a running minigate from anything else on the port, and
+// which code that minigate runs (ADR 0005).
 const HEALTH_PATH = '/_minigate/health';
 // Answers once State's mode is in effect.
 const APPLY_STATE_PATH = '/_minigate/apply-state';
 
-function answerHealth(res) {
-  sendJson(res, 200, { ok: true, service: 'minigate', pid: process.pid });
+function answerHealth(res, codeIdentity) {
+  sendJson(res, 200, { ok: true, service: 'minigate', pid: process.pid, codeIdentity });
 }
 
 function sendJson(res, status, body) {

@@ -36,6 +36,10 @@ _Avoid_: Native model, first-party model
 Moving an effort level a model does not support to the next supported level above it, or to the model's highest level if there is none above.
 _Avoid_: Effort mapping, effort fallback
 
+**Code identity**:
+Which code a gateway runs: the plugin's version and a hash of the files `minigate serve` loads. A session start replaces a gateway whose Code identity its own supersedes (ADR 0005).
+_Avoid_: Build id, gateway version
+
 **Pin**:
 The concrete `[1m]` model id that the Opus, Sonnet and Fable aliases resolve to, written into `settings.json`. minigate detects pins from the installed Claude Code version and refreshes them when the version changes; they are never written by hand.
 _Avoid_: Default model, alias override

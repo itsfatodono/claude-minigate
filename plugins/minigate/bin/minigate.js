@@ -14,6 +14,7 @@ const { isProvider, PROXY_ENV } = require('../lib/providers.js');
 const { isTurnedOff } = require('../lib/state.js');
 const { turnOff, turnOn } = require('../lib/power.js');
 const { spawnDetached } = require('../lib/detach.js');
+const { codeIdentity } = require('../lib/code-identity.js');
 const { createPlainTextFilter } = require('../lib/plain-text.js');
 
 function proxyCommandFor(config) {
@@ -27,6 +28,8 @@ function proxyCommandFor(config) {
 
 async function serve() {
   const config = loadConfig();
+  // Read at once: the files on disk may change while this gateway runs.
+  const identity = codeIdentity();
   const proxyCommand = proxyCommandFor(config);
   const proxy = createProxySupervisor({
     command: proxyCommand,
@@ -47,6 +50,7 @@ async function serve() {
     providerSettings: { opencodeBaseUrl: config.opencodeBaseUrl, opencodeCatalogFile: config.opencodeCatalogFile, grokModelsCache: config.grokModelsCache },
     proxy,
     relayIdleMs: config.relayIdleMs,
+    codeIdentity: identity,
     onIdleExit: () => proxy.stop().finally(() => process.exit(0)),
   });
   console.log(`minigate router listening on 127.0.0.1:${router.port} (anthropic ${config.anthropicUpstream})`);
@@ -73,6 +77,7 @@ async function start() {
   if (await isTurnedOff(config.stateFile)) return;
   const state = await startGateway(config);
   if (state === 'started') console.log(`minigate started on 127.0.0.1:${config.routerPort}`);
+  if (state === 'replaced') console.log(`minigate restarted on 127.0.0.1:${config.routerPort}: the running gateway ran older code`);
   // Detached, so the session does not wait for the proxy; it also re-detects pins after a Claude Code update.
   spawnDetached(process.execPath, [__filename, 'reconcile'], { logFile: config.gatewayLogFile });
 }
@@ -81,6 +86,7 @@ function startGateway(config) {
   return ensureGatewayRunning({
     routerPort: config.routerPort,
     serveCommand: [process.execPath, __filename, 'serve'],
+    codeIdentity: codeIdentity(),
     logFile: config.gatewayLogFile,
   });
 }
