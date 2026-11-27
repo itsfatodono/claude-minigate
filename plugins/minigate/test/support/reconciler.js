@@ -87,8 +87,8 @@ async function startReconcilerHarness({ models = PROXY_MODELS, opencodeModels = 
     opencode,
     pinsFile,
     opencodeCatalogFile,
-    inputs: { stateFile, auth, proxyUrl: proxy.url, opencodeCatalog, claudeDir, routerUrl, pinsFile, claudeCommand },
-    reconcile: () => reconcileState({ stateFile, auth, proxyUrl: proxy.url, opencodeCatalog, claudeDir, routerUrl, pinsFile, claudeCommand }),
+    inputs: { stateFile, auth, runningProxyUrl: async () => proxy.url, opencodeCatalog, claudeDir, routerUrl, pinsFile, claudeCommand },
+    reconcile: () => reconcileState({ stateFile, auth, runningProxyUrl: async () => proxy.url, opencodeCatalog, claudeDir, routerUrl, pinsFile, claudeCommand }),
     turnOff: () => reconcile(EMPTY_TARGET, { claudeDir, routerUrl, pinsFile }),
     // Until called, `claude --version` fails as if Claude Code were not installed.
     setClaude: (installed) => fs.writeFileSync(claudeConfig, JSON.stringify(installed)),

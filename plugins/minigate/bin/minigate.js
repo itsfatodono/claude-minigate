@@ -5,7 +5,7 @@ const { loadConfig } = require('../lib/config.js');
 const { startRouter } = require('../lib/router.js');
 const { createProxySupervisor } = require('../lib/proxy-supervisor.js');
 const { ensureProxyInstalled } = require('../lib/proxy-installer.js');
-const { ensureGatewayRunning, applyGatewayState } = require('../lib/gateway-start.js');
+const { ensureGatewayRunning, applyGatewayState, gatewayProxyUrl } = require('../lib/gateway-start.js');
 const { createOpenCodeCatalog } = require('../lib/opencode-catalog.js');
 const { createProviderAuth } = require('../lib/provider-auth.js');
 const { reconcileState } = require('../lib/reconciler.js');
@@ -102,11 +102,11 @@ function gatewayProcesses(config) {
 }
 
 function reconcileInputs(config, command) {
-  if (config.routerPort === 0 || config.proxyPort === 0) throw new Error(`\`minigate ${command}\` needs fixed router and proxy ports, not 0`);
+  if (config.routerPort === 0) throw new Error(`\`minigate ${command}\` needs a fixed router port, not 0`);
   return {
     stateFile: config.stateFile,
     auth: createProviderAuth({ proxyCommand: proxyCommandFor(config), keysDir: config.keysDir }),
-    proxyUrl: `http://127.0.0.1:${config.proxyPort}`,
+    runningProxyUrl: () => gatewayProxyUrl({ routerPort: config.routerPort }),
     opencodeCatalog: createOpenCodeCatalog(config),
     claudeDir: config.claudeDir,
     routerUrl: `http://127.0.0.1:${config.routerPort}`,
@@ -115,10 +115,8 @@ function reconcileInputs(config, command) {
   };
 }
 
-// Waits until the gateway's proxy answers, since the Catalog comes from it.
 async function reconcile() {
   const config = loadConfig();
-  await applyGatewayState({ routerPort: config.routerPort });
   const result = await reconcileState(reconcileInputs(config, 'reconcile'));
   const { written, removed, foreign, nameTaken } = result.agents;
   console.log(`minigate: agents ${written.length} written, ${removed.length} removed; discovery cache ${result.discovery}; settings ${result.settings}`);

@@ -60,6 +60,11 @@ test('`minigate reconcile` brings CLAUDE_CONFIG_DIR in line with State, the Cata
     res.end(JSON.stringify({ object: 'list', data: [{ id: 'opencode-go/glm-5', display_name: 'opencode-go/glm-5 (opencode)' }], has_more: false }));
   });
   t.after(proxy.close);
+  const gateway = await startFakeUpstream((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, turnedOff: false, proxy: proxy.url }));
+  });
+  t.after(gateway.close);
   const opencode = await startFakeUpstream((_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ object: 'list', data: [{ id: 'glm-5', capabilities: { tools: { supported: true } }, modalities: { input: ['text'] } }] }));
@@ -75,13 +80,13 @@ test('`minigate reconcile` brings CLAUDE_CONFIG_DIR in line with State, the Cata
 
   const stdout = await new Promise((resolve, reject) => {
     execFile(process.execPath, [ENTRY, 'reconcile'], {
-      env: { ...process.env, MINIGATE_CONFIG_DIR: configDir, CLAUDE_CONFIG_DIR: claudeDir, MINIGATE_ROUTER_PORT: '27321', MINIGATE_PROXY_PORT: new URL(proxy.url).port, MINIGATE_OPENCODE_BASE_URL: opencode.url },
+      env: { ...process.env, MINIGATE_CONFIG_DIR: configDir, CLAUDE_CONFIG_DIR: claudeDir, MINIGATE_ROUTER_PORT: new URL(gateway.url).port, MINIGATE_OPENCODE_BASE_URL: opencode.url },
     }, (error, out, err) => (error ? reject(new Error(`${error.message}\n${err}`)) : resolve(out)));
   });
 
   assert.match(stdout, /agents 1 written, 0 removed; discovery cache wrote; settings wrote/);
   assert.deepEqual(fs.readdirSync(path.join(claudeDir, 'agents', 'minigate')), ['opencode-glm-5.md']);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')).env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:27321');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')).env.ANTHROPIC_BASE_URL, gateway.url);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeDir, 'cache', 'gateway-models.json'), 'utf8')).models, [
     { id: 'claude-mg-opencode-glm-5[1m]', display_name: 'glm-5 (opencode)' },
   ]);

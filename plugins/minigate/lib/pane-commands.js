@@ -9,12 +9,12 @@ const { reconcileReporting } = require('./reconciler.js');
 const { readState, updateState, isEnabled, isSelected } = require('./state.js');
 
 // A turned-off minigate has no proxy to ask, so it lists no Providers.
-async function readPaneView({ stateFile, auth, proxyUrl, opencodeCatalog }) {
+async function readPaneView({ stateFile, auth, runningProxyUrl, opencodeCatalog }) {
   const state = await readState(stateFile);
   if (state.turnedOff) return { turnedOff: true, providers: [] };
   const providers = Object.keys(PROVIDERS);
   const [catalog, logins] = await Promise.all([
-    readCatalog({ proxyUrl, opencodeCatalog, state }).catch((error) => {
+    readCatalog({ runningProxyUrl, opencodeCatalog, state }).catch((error) => {
       if (error instanceof CatalogUnavailableError) return error;
       throw error;
     }),

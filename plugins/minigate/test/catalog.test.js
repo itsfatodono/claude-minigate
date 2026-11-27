@@ -41,7 +41,7 @@ test('the Catalog takes the Provider from display_name, drops Claude-family entr
   const opencode = await fakeList(t, [openCodeModel('kimi-k3')]);
   const state = { providers: { codex: { enabled: true, selected: [], seen: ['gpt-6.1-sol'] } } };
 
-  const catalog = await readCatalog({ proxyUrl: proxy.url, opencodeCatalog: openCodeCatalog(t, opencode), state });
+  const catalog = await readCatalog({ runningProxyUrl: async () => proxy.url, opencodeCatalog: openCodeCatalog(t, opencode), state });
 
   assert.deepEqual(catalog.degraded, {});
   assert.deepEqual(catalog.models, [
@@ -57,5 +57,28 @@ test('the Catalog takes the Provider from display_name, drops Claude-family entr
 test('a proxy that does not answer is reported, not read as an empty Catalog', async (t) => {
   const opencode = await fakeList(t, [openCodeModel('kimi-k3')]);
 
-  await assert.rejects(readCatalog({ proxyUrl: 'http://127.0.0.1:9', opencodeCatalog: openCodeCatalog(t, opencode), state: { providers: {} } }), CatalogUnavailableError);
+  await assert.rejects(readCatalog({ runningProxyUrl: async () => 'http://127.0.0.1:9', opencodeCatalog: openCodeCatalog(t, opencode), state: { providers: {} } }), CatalogUnavailableError);
+});
+
+test('the Catalog is read from the proxy only once it runs, not from a port that is not yet listening', async (t) => {
+  const proxy = await fakeList(t, [model('gpt-6-astra', 'codex')]);
+  const opencode = await fakeList(t, []);
+  let started;
+  const starting = new Promise((resolve) => { started = resolve; });
+
+  const reading = readCatalog({ runningProxyUrl: () => starting, opencodeCatalog: openCodeCatalog(t, opencode), state: { providers: {} } });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(proxy.requests, []);
+  started(proxy.url);
+
+  assert.deepEqual((await reading).models.map((m) => m.nativeModel), ['gpt-6-astra']);
+});
+
+test('a proxy the gateway cannot give is reported with the gateway\'s reason', async (t) => {
+  const opencode = await fakeList(t, []);
+
+  await assert.rejects(
+    readCatalog({ runningProxyUrl: async () => { throw new Error('minigate is turned off, so it runs no proxy'); }, opencodeCatalog: openCodeCatalog(t, opencode), state: { providers: {} } }),
+    (error) => error instanceof CatalogUnavailableError && /turned off/.test(error.message),
+  );
 });

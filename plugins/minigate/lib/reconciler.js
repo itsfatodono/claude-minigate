@@ -40,10 +40,10 @@ function reconcile(target, { claudeDir, routerUrl, pinsFile }) {
 
 // An unknown login, or a Provider in use whose Catalog cannot be read, throws before anything changes: the Provider's models must
 // neither stay on a guess nor vanish on a hiccup.
-async function reconcileState({ stateFile, auth, proxyUrl, opencodeCatalog, claudeDir, routerUrl, pinsFile, claudeCommand }) {
+async function reconcileState({ stateFile, auth, runningProxyUrl, opencodeCatalog, claudeDir, routerUrl, pinsFile, claudeCommand }) {
   const state = await readState(stateFile);
   if (state.turnedOff) return reconcile(EMPTY_TARGET, { claudeDir, routerUrl, pinsFile });
-  const catalog = await readCatalog({ proxyUrl, opencodeCatalog, state });
+  const catalog = await readCatalog({ runningProxyUrl, opencodeCatalog, state });
   const catalogError = providersInUse(state).map((provider) => catalog.degraded[provider]?.catalogError).find(Boolean);
   if (catalogError) throw new CatalogUnavailableError(catalogError);
   const logins = {};

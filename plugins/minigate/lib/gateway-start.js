@@ -61,21 +61,31 @@ async function stopGateway(pid) {
 }
 
 // Turned on, the gateway answers once the proxy runs, which may first be installed.
+// Resolves to the gateway's answer, or null when no gateway runs.
 async function applyGatewayState({ routerPort, timeoutMs = 110000 }) {
   let res;
   try {
     res = await fetch(`http://127.0.0.1:${routerPort}${APPLY_STATE_PATH}`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs) });
   } catch (error) {
-    if (error.cause?.code === 'ECONNREFUSED') return 'not running';
+    if (error.cause?.code === 'ECONNREFUSED') return null;
     throw error;
   }
   const body = await res.text();
   if (!res.ok) throw new Error(`the gateway on port ${routerPort} could not apply State: HTTP ${res.status} ${body}`);
-  return 'applied';
+  return JSON.parse(body);
+}
+
+// The proxy belongs to the gateway, which may still be installing or starting it:
+// its URL comes from the gateway once it answers, never from the configured port alone.
+async function gatewayProxyUrl({ routerPort }) {
+  const applied = await applyGatewayState({ routerPort });
+  if (!applied) throw new Error(`minigate's gateway is not running on port ${routerPort}; a new Claude Code session starts it`);
+  if (typeof applied.proxy !== 'string') throw new Error('minigate is turned off, so it runs no proxy');
+  return applied.proxy;
 }
 
 function portTaken(port) {
   return new Error(`port ${port} is in use by something that is not minigate; stop it or set MINIGATE_ROUTER_PORT`);
 }
 
-module.exports = { ensureGatewayRunning, applyGatewayState };
+module.exports = { ensureGatewayRunning, applyGatewayState, gatewayProxyUrl };
